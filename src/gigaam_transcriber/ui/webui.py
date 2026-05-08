@@ -18,7 +18,12 @@ import gradio as gr
 
 from gigaam_transcriber.config.manager import ConfigManager
 from gigaam_transcriber.core.converter import SUPPORTED_EXTENSIONS
-from gigaam_transcriber.core.pipeline import run_pipeline, save_srt
+from gigaam_transcriber.core.pipeline import (
+    cleanup_converted_recursive,
+    cleanup_segments_recursive,
+    run_pipeline,
+    save_srt,
+)
 from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
     MODEL_INFO,
@@ -227,6 +232,15 @@ def build_ui(cfg: ConfigManager) -> gr.Blocks:
                         value=False,
                         label="Открыть папку в проводнике после завершения",
                     )
+                with gr.Accordion("Очистка диска", open=False):
+                    gr.Markdown(
+                        "Промежуточные данные можно удалить — `transcripts/` "
+                        "(.txt/.json/.srt) останется."
+                    )
+                    cleanup_status = gr.Markdown("")
+                    with gr.Row():
+                        clean_seg_btn = gr.Button("Очистить segments/", size="sm")
+                        clean_conv_btn = gr.Button("Очистить converted/", size="sm")
                 go = gr.Button("Транскрибировать", variant="primary", size="lg")
 
             with gr.Column(scale=3):
@@ -249,7 +263,34 @@ def build_ui(cfg: ConfigManager) -> gr.Blocks:
             outputs=[text_out, table_out, txt_file, json_file, srt_file, saved_md],
         )
 
+        clean_seg_btn.click(
+            fn=lambda: _cleanup_action(cfg, "segments"),
+            inputs=None,
+            outputs=cleanup_status,
+        )
+        clean_conv_btn.click(
+            fn=lambda: _cleanup_action(cfg, "converted"),
+            inputs=None,
+            outputs=cleanup_status,
+        )
+
     return demo
+
+
+def _cleanup_action(cfg: ConfigManager, kind: str) -> str:
+    output_root = Path(cfg.get("output.dir", "./output")).expanduser().resolve()
+    if kind == "segments":
+        dirs, files, size = cleanup_segments_recursive(output_root)
+    elif kind == "converted":
+        dirs, files, size = cleanup_converted_recursive(output_root)
+    else:
+        return f"Неизвестный тип: {kind}"
+    if dirs == 0:
+        return f"Нет `{kind}/` директорий под `{output_root}`."
+    return (
+        f"✓ Удалено `{kind}/`: **{dirs}** директор(ий), **{files}** файл(ов), "
+        f"освобождено **{size / 1_048_576:.1f} MB**."
+    )
 
 
 if __name__ == "__main__":

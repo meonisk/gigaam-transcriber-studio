@@ -25,3 +25,4 @@ output:
   save_json: true
   save_txt: true
   save_srt: true
+  cleanup_segments_after_pipeline: false   # true → удалять output/segments/<stem>/ после успешной транскрипции

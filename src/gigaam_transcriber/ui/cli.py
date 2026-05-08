@@ -66,6 +66,8 @@ from gigaam_transcriber.ui.pickers import (
 )
 from gigaam_transcriber.core.pipeline import (
     ModelValidationError,
+    cleanup_converted_recursive,
+    cleanup_segments_recursive,
     run_pipeline,
     save_srt,
     validate_model,
@@ -353,6 +355,87 @@ def cmd_export_onnx(
     tr = Transcriber(cfg.data)
     target = tr.export_onnx(out)
     console.print(f"[green]✓ ONNX готов:[/green] {target}")
+
+
+# ── cleanup ─────────────────────────────────────────────────────────────────
+
+
+@app.command("cleanup", help="Удалить промежуточные segments/ и converted/ под output.")
+def cmd_cleanup(
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Корень output (по умолчанию из config)."),
+    segments: bool = typer.Option(True, "--segments/--no-segments", help="Удалить output/**/segments/."),
+    converted: bool = typer.Option(True, "--converted/--no-converted", help="Удалить output/**/converted/."),
+    config: str = typer.Option("config.yaml", "--config", "-c"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Не спрашивать подтверждение."),
+):
+    """Найти и удалить промежуточные подпапки под корнем output.
+
+    transcripts/ всегда остаётся нетронутым.
+    """
+    if not segments and not converted:
+        console.print("[yellow]Нечего удалять — оба флага --no-...[/yellow]")
+        raise typer.Exit(0)
+
+    cfg = _load_cfg(config)
+    output_root = (out or Path(cfg.get("output.dir", "./output"))).expanduser().resolve()
+
+    if not output_root.exists():
+        console.print(f"[yellow]Папка output не найдена:[/yellow] {output_root}")
+        return
+
+    targets: List[str] = []
+    if segments:
+        targets.append("segments")
+    if converted:
+        targets.append("converted")
+
+    # Dry-count before delete.
+    found: dict[str, list[Path]] = {}
+    for name in targets:
+        found[name] = [p for p in output_root.rglob(name) if p.is_dir()]
+
+    total_dirs = sum(len(v) for v in found.values())
+    if not total_dirs:
+        console.print(
+            f"[yellow]Нет папок {' / '.join(targets)} под:[/yellow] {output_root}"
+        )
+        return
+
+    total_files = 0
+    total_size = 0
+    for name, dirs in found.items():
+        for d in dirs:
+            for p in d.rglob("*"):
+                if p.is_file():
+                    total_files += 1
+                    total_size += p.stat().st_size
+
+    console.print(
+        f"[bold]Будет удалено:[/bold] {total_files} файл(ов), "
+        f"[cyan]{total_size / 1_048_576:.1f} MB[/cyan]"
+    )
+    for name, dirs in found.items():
+        if not dirs:
+            continue
+        console.print(f"[bold]{name}/[/bold] — {len(dirs)} директор(ий):")
+        for d in dirs[:5]:
+            console.print(f"  • {d}")
+        if len(dirs) > 5:
+            console.print(f"  … и ещё {len(dirs) - 5}")
+
+    if not yes and not typer.confirm("Удалить?"):
+        console.print("[yellow]Отменено.[/yellow]")
+        raise typer.Exit(0)
+
+    summary = []
+    if segments:
+        d, f, b = cleanup_segments_recursive(output_root)
+        summary.append(f"segments: {d} дир, {f} файл(ов), {b / 1_048_576:.1f} MB")
+    if converted:
+        d, f, b = cleanup_converted_recursive(output_root)
+        summary.append(f"converted: {d} дир, {f} файл(ов), {b / 1_048_576:.1f} MB")
+
+    console.print("[green]✓ Удалено:[/green]\n  " + "\n  ".join(summary))
 
 
 # ── tui (Textual) ───────────────────────────────────────────────────────────

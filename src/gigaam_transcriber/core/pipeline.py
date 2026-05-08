@@ -8,6 +8,7 @@ shared by CLI, TUI и Web UI. Прогресс репортится через c
 from __future__ import annotations
 
 import logging
+import shutil
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -57,6 +58,65 @@ def save_srt(segments: List[dict], srt_path: Path) -> None:
     with open(srt_path, "w", encoding="utf-8") as fh:
         for i, seg in enumerate(segments, 1):
             fh.write(f"{i}\n{_ts(seg['start'])} --> {_ts(seg['end'])}\n{seg['text']}\n\n")
+
+
+def _dir_stats(path: Path) -> Tuple[int, int]:
+    """(files, bytes) для path, рекурсивно. (0, 0) если path отсутствует."""
+    if not path.exists():
+        return (0, 0)
+    files = 0
+    total = 0
+    for p in path.rglob("*"):
+        if p.is_file():
+            files += 1
+            try:
+                total += p.stat().st_size
+            except OSError:
+                pass
+    return files, total
+
+
+def cleanup_stem_segments(segments_dir: Path) -> Tuple[int, int]:
+    """Удалить per-stem папку сегментов. Возвращает (файлов, байт) до удаления."""
+    files, size = _dir_stats(segments_dir)
+    if files:
+        shutil.rmtree(segments_dir, ignore_errors=True)
+    return files, size
+
+
+def _cleanup_recursive(output_root: Path, dir_name: str) -> Tuple[int, int, int]:
+    """Рекурсивно удалить все поддиректории с именем `dir_name` под output_root.
+
+    transcripts/ всегда остаётся нетронутым (вызовом передают только
+    промежуточные имена: segments / converted).
+    Возвращает (директорий_удалено, файлов, байт).
+    """
+    if dir_name == "transcripts":
+        raise ValueError("transcripts/ удалять нельзя — это финальные результаты.")
+    output_root = output_root.expanduser().resolve()
+    if not output_root.exists():
+        return (0, 0, 0)
+    dirs_removed = 0
+    total_files = 0
+    total_size = 0
+    for p in list(output_root.rglob(dir_name)):
+        if p.is_dir():
+            files, size = _dir_stats(p)
+            total_files += files
+            total_size += size
+            shutil.rmtree(p, ignore_errors=True)
+            dirs_removed += 1
+    return dirs_removed, total_files, total_size
+
+
+def cleanup_segments_recursive(output_root: Path) -> Tuple[int, int, int]:
+    """Удалить все output/**/segments/ под output_root."""
+    return _cleanup_recursive(output_root, "segments")
+
+
+def cleanup_converted_recursive(output_root: Path) -> Tuple[int, int, int]:
+    """Удалить все output/**/converted/ (промежуточные WAV 16 kHz mono) под output_root."""
+    return _cleanup_recursive(output_root, "converted")
 
 
 def segment_audio(
@@ -151,6 +211,14 @@ def run_pipeline(
 
     if cfg.get("output.save_srt", True):
         save_srt(results, out_stem.with_suffix(".srt"))
+
+    if cfg.get("output.cleanup_segments_after_pipeline", False):
+        files, size = cleanup_stem_segments(segments_dir)
+        if files:
+            log.info(
+                "Сегменты удалены: %d файлов (%.1f MB) → %s",
+                files, size / 1_048_576, segments_dir,
+            )
 
     emit("Готово", 4)
     payload = {

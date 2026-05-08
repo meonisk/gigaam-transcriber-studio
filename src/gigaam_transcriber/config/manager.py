@@ -38,6 +38,7 @@ DEFAULTS: dict = {
         "save_json": True,
         "save_txt": True,
         "save_srt": True,
+        "cleanup_segments_after_pipeline": False,
     },
 }
 
