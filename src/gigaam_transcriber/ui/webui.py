@@ -16,9 +16,9 @@ from typing import Tuple
 
 import gradio as gr
 
-from gigaam_transcriber.ui.cli import _save_srt, run_pipeline
 from gigaam_transcriber.config.manager import ConfigManager
 from gigaam_transcriber.core.converter import SUPPORTED_EXTENSIONS
+from gigaam_transcriber.core.pipeline import run_pipeline, save_srt
 from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
     MODEL_INFO,
@@ -148,7 +148,7 @@ def _transcribe_audio(
 
     srt_path = txt_path.with_suffix(".srt")
     if not srt_path.exists():
-        _save_srt(payload["segments"], srt_path)
+        save_srt(payload["segments"], srt_path)
 
     saved_path_md = (
         f"**Сохранено в:**  `{out_root}`\n\n"

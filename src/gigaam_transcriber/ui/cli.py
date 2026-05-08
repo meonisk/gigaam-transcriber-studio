@@ -47,7 +47,6 @@ from gigaam_transcriber.core.converter import (
     AudioConverter,
     SUPPORTED_EXTENSIONS,
     collect_files,
-    require_ffmpeg,
 )
 from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
@@ -65,7 +64,13 @@ from gigaam_transcriber.ui.pickers import (
     pick_text,
     pick_yes_no,
 )
-from gigaam_transcriber.core.transcriber import Transcriber, TranscriberError
+from gigaam_transcriber.core.pipeline import (
+    ModelValidationError,
+    run_pipeline,
+    save_srt,
+    validate_model,
+)
+from gigaam_transcriber.core.transcriber import Transcriber
 
 console = Console()
 err_console = Console(stderr=True)
@@ -121,148 +126,13 @@ def _format_duration(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
-def _validate_model(version: str) -> str:
-    if version not in MODEL_INFO:
-        err_console.print(
-            f"[red]Неизвестная модель[/red]: {version!r}. "
-            f"Доступно: {', '.join(ORDERED_VERSIONS)}"
-        )
-        raise typer.Exit(2)
-    if not MODEL_INFO[version].asr_ready:
-        err_console.print(
-            f"[yellow]{version}[/yellow] — это SSL foundation модель, она не "
-            f"возвращает текст. Выберите ASR-модель: {', '.join(asr_versions())}"
-        )
-        raise typer.Exit(2)
-    return version
-
-
-def _save_srt(segments: List[dict], srt_path: Path) -> None:
-    """Write a minimal SRT file from segment dicts."""
-    def _ts(t: float) -> str:
-        ms = int(round(t * 1000))
-        h, ms = divmod(ms, 3_600_000)
-        m, ms = divmod(ms, 60_000)
-        s, ms = divmod(ms, 1000)
-        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
-
-    srt_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(srt_path, "w", encoding="utf-8") as fh:
-        for i, seg in enumerate(segments, 1):
-            fh.write(f"{i}\n{_ts(seg['start'])} --> {_ts(seg['end'])}\n{seg['text']}\n\n")
-
-
-# ── Pipeline (reusable from CLI and Web UI) ─────────────────────────────────
-
-
-def run_pipeline(
-    input_path: Path,
-    *,
-    cfg: ConfigManager,
-    model_version: Optional[str] = None,
-    backend: Optional[str] = None,
-    device: Optional[str] = None,
-    out_dir: Optional[Path] = None,
-    progress_cb=None,                # callable(label: str, current: int, total: int)
-) -> Tuple[Path, dict]:
-    """Run convert → smart-segment → transcribe pipeline on a single file.
-
-    Returns (txt_path, payload_dict). payload_dict matches what's saved as JSON.
-    """
-    require_ffmpeg()
-
-    # Apply per-call overrides
-    if model_version:
-        cfg.set("model.version", _validate_model(model_version))
-    if backend:
-        cfg.set("model.backend", backend)
-        cfg.set("model.use_onnx", backend == "onnx")
-    if device:
-        cfg.set("model.device", device)
-
-    output_root = (out_dir or Path(cfg.get("output.dir", "./output"))).expanduser().resolve()
-    conv_dir = output_root / "converted"
-    seg_root = output_root / "segments"
-    trans_dir = output_root / "transcripts"
-
-    # The pipeline is reported as a single bar of length 4. The transcription
-    # stage spans positions 2→3 and is sub-divided per segment internally.
-    TOTAL = 4
-
-    def emit(label: str, cur: float) -> None:
-        if progress_cb:
-            progress_cb(label, cur, TOTAL)
-
-    # 1. Convert
-    emit("Конвертация в WAV", 0)
-    conv = AudioConverter(cfg.data["converter"])
-    wav = conv.convert_to_wav(input_path, conv_dir)
-    emit("Конвертация в WAV", 1)
-
-    # 2. Segment
-    emit("Поиск пауз и сегментация", 1)
-    seg_cfg = cfg.data["segmenter"]
-    segments_dir = seg_root / input_path.stem
-    segments = _segment(wav, segments_dir, seg_cfg, conv)
-    if not segments:
-        raise RuntimeError("Сегменты не созданы — silero-vad не нашёл речи.")
-    emit(f"Сегментов найдено: {len(segments)}", 2)
-
-    # 3. Transcribe — per-segment sub-progress mapped onto the 2..3 slice.
-    tr = Transcriber(cfg.data)
-    tr.setup()
-
-    def _segment_cb(done: int, total: int, label: str) -> None:
-        emit(label, 2 + (done / max(total, 1)))
-
-    results = tr.transcribe_segments(segments, progress_cb=_segment_cb)
-    emit(f"Транскрипция готова ({len(results)} сегмент.)", 3)
-
-    # 4. Save
-    emit("Сохранение результатов", 3)
-    out_stem = trans_dir / f"{input_path.stem}_gigaam"
-    duration = segments[-1][2]
-    tr.save_results(results, out_stem, original=input_path.name, duration=duration)
-
-    if cfg.get("output.save_srt", True):
-        _save_srt(results, out_stem.with_suffix(".srt"))
-
-    emit("Готово", 4)
-    payload = {
-        "original_file": input_path.name,
-        "duration": duration,
-        "segments": results,
-    }
-    return out_stem.with_suffix(".txt"), payload
-
-
-def _segment(
-    wav: Path,
-    segments_dir: Path,
-    seg_cfg: dict,
-    conv: AudioConverter,
-) -> List[Tuple[Path, float, float]]:
-    engine = str(seg_cfg.get("engine", "silero")).lower()
-    if engine == "fixed":
-        return conv.segment_fixed(wav, segments_dir)
-    # silero (default), with graceful fallback
+def _validate_model_or_exit(version: str) -> str:
+    """CLI-обёртка над core.pipeline.validate_model: ValueError → typer.Exit(2)."""
     try:
-        from gigaam_transcriber.core.segmenter import smart_segments
-
-        return smart_segments(
-            wav,
-            segments_dir,
-            target_seconds=float(seg_cfg.get("target_seconds", 25.0)),
-            min_seconds=float(seg_cfg.get("min_seconds", 5.0)),
-            max_seconds=float(seg_cfg.get("max_seconds", 30.0)),
-            min_silence_ms=int(seg_cfg.get("min_silence_ms", 300)),
-            pad_ms=int(seg_cfg.get("pad_ms", 200)),
-        )
-    except Exception as exc:
-        err_console.print(
-            f"[yellow]silero-vad недоступен ({exc}); fallback на fixed-window.[/yellow]"
-        )
-        return conv.segment_fixed(wav, segments_dir)
+        return validate_model(version)
+    except ModelValidationError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2)
 
 
 # ── transcribe ──────────────────────────────────────────────────────────────
@@ -475,7 +345,7 @@ def cmd_export_onnx(
     ),
     config: str = typer.Option("config.yaml", "--config", "-c"),
 ):
-    _validate_model(version)
+    _validate_model_or_exit(version)
     cfg = _load_cfg(config)
     cfg.set("model.version", version)
     cfg.set("model.backend", "torch")    # force PyTorch loading for export
