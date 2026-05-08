@@ -1,0 +1,32 @@
+# Не копировать в образ — большие/локальные/чужие папки
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.env
+.git/
+.idea/
+.vscode/
+
+# Локальный кэш моделей и временные артефакты
+models_temp/
+output/
+segments/
+converted_audio/
+data/
+
+# Старые версии проекта
+Все\ прошлое/
+Оно\ рабоатет/
+
+# Vendored GigaAM не нужен в образе — pip ставит из git
+GigaAM/
+
+# Локальные планы/заметки
+.claude/
+*.log

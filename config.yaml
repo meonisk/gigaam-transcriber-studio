@@ -1,0 +1,27 @@
+model:
+  version: v3_e2e_rnnt        # лучший выбор для финальных транскриптов
+  dir: ./models
+  device: auto                # auto | cpu | cuda
+  backend: auto               # auto | torch | onnx
+  use_onnx: true              # legacy alias of backend=onnx (kept for compat)
+  onnx_dir: ./models/onnx
+
+converter:
+  segment_length: 25          # используется только при segmenter.engine=fixed
+  sample_rate: 16000
+  channels: 1
+
+segmenter:
+  engine: silero              # silero | fixed
+  target_seconds: 25.0
+  min_seconds: 5.0
+  max_seconds: 30.0
+  min_silence_ms: 300
+  pad_ms: 200
+
+output:
+  dir: ./output
+  segments_dir: ./output/segments
+  save_json: true
+  save_txt: true
+  save_srt: true

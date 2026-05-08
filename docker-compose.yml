@@ -1,0 +1,51 @@
+# GigaAM Transcriber — два профиля.
+#
+# Запуск:
+#   docker compose --profile cpu up        # CPU-only, Web UI на http://localhost:7860
+#   docker compose --profile gpu up        # GPU (нужен nvidia-container-toolkit)
+#
+# Batch-режим CLI:
+#   docker compose --profile cpu run --rm gigaam-cpu transcribe /data/lecture.mp3 --out /output
+
+services:
+
+  gigaam-cpu:
+    profiles: ["cpu"]
+    build:
+      context: .
+      target: cpu
+    image: gigaam-cli:cpu
+    ports:
+      - "7860:7860"
+    volumes:
+      # Кэш моделей с хоста — чтобы не качать заново.
+      # На Linux/macOS это $HOME/.cache/gigaam, на Windows %USERPROFILE%\.cache\gigaam.
+      - ${USERPROFILE:-${HOME}}/.cache/gigaam:/cache/gigaam
+      - ${USERPROFILE:-${HOME}}/.cache/huggingface:/cache/huggingface
+      - ./data:/data:ro
+      - ./output:/output
+      - ./config.yaml:/app/config.yaml
+    command: ["serve", "--host", "0.0.0.0", "--port", "7860"]
+
+  gigaam-gpu:
+    profiles: ["gpu"]
+    build:
+      context: .
+      target: gpu
+    image: gigaam-cli:gpu
+    ports:
+      - "7860:7860"
+    volumes:
+      - ${USERPROFILE:-${HOME}}/.cache/gigaam:/cache/gigaam
+      - ${USERPROFILE:-${HOME}}/.cache/huggingface:/cache/huggingface
+      - ./data:/data:ro
+      - ./output:/output
+      - ./config.yaml:/app/config.yaml
+    command: ["serve", "--host", "0.0.0.0", "--port", "7860"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

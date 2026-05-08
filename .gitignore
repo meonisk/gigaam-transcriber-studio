@@ -1,0 +1,45 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Model weights & downloads (use HuggingFace cache or download_models.py)
+models/
+models_temp/
+*.pt
+*.bin
+*.safetensors
+*.ckpt
+*.onnx
+
+# Runtime data & outputs
+data/
+converted_audio/
+segments/
+output/
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Logs / benchmark notes
+logs_*.txt
+*.log
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/settings.json
+
+# Claude Code runtime
+.claude/
