@@ -1,7 +1,10 @@
-"""Textual TUI for the GigaAM transcription tool.
+"""Textual TUI — тонкий слой над core.pipeline.
+
+UI сводит виджеты к ConfigManager и зовёт run_pipeline_batch. Никакой
+бизнес-логики (сборка артефактов, кэш, файл-коллектор) в этом файле нет.
 
 Tabs:
-    Файл              — путь к источнику, рекурсивный обход папки
+    Файл              — путь к источнику, рекурсивный обход папки, --force
     Модель            — выбор v3_*, описание справа в реальном времени
     Сегментация       — target / min / max / silence / pad
     Производительность — backend / device
@@ -20,7 +23,6 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-# UTF-8 stdout on Windows for the embedded log widget.
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -31,7 +33,7 @@ if sys.platform == "win32":
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import (
     Button,
     Footer,
@@ -48,14 +50,19 @@ from textual.widgets import (
     TabPane,
 )
 
-from gigaam_transcriber.config.manager import ConfigManager
 from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
     MODEL_INFO,
     ORDERED_VERSIONS,
-    asr_versions,
     is_cached,
 )
+from gigaam_transcriber.config.manager import ConfigManager
+from gigaam_transcriber.core.converter import collect_files
+from gigaam_transcriber.core.pipeline import (
+    format_duration,
+    run_pipeline_batch,
+)
+from gigaam_transcriber.core.progress import ProgressEvent, STAGE_LABEL
 
 
 # ── App ─────────────────────────────────────────────────────────────────────
@@ -108,6 +115,11 @@ class GigaAMTUI(App):
         margin: 1 0;
     }
 
+    #stage_label {
+        color: $accent;
+        padding: 0 1;
+    }
+
     #run_btn {
         width: 32;
         margin: 1 0;
@@ -145,7 +157,6 @@ class GigaAMTUI(App):
         self.cfg = cfg
         self._selected_model = self._initial_model()
 
-    # Pick a sensible default for the radio set.
     def _initial_model(self) -> str:
         v = str(self.cfg.get("model.version", DEFAULT_RECOMMENDED))
         if v not in MODEL_INFO or not MODEL_INFO[v].asr_ready:
@@ -185,6 +196,9 @@ class GigaAMTUI(App):
             with Horizontal(classes="row"):
                 yield Switch(id="recursive", value=False)
                 yield Static("Рекурсивно по папке", classes="field-label")
+            with Horizontal(classes="row"):
+                yield Switch(id="force_cache", value=False)
+                yield Static("Игнорировать кэш (--force)", classes="field-label")
 
             yield Static("\n[b]Куда сохранять[/b]", classes="field-label")
             yield Input(
@@ -288,7 +302,8 @@ class GigaAMTUI(App):
                 yield Button("▶ Запустить пайплайн (Ctrl+R)", id="run_btn", variant="primary")
                 yield Static(" ")
                 yield Button("Сохранить выбор (Ctrl+S)", id="save_btn", variant="default")
-            yield ProgressBar(total=4, id="progress", show_eta=False)
+            yield Static("", id="stage_label")
+            yield ProgressBar(total=100, id="progress", show_eta=True)
             yield Log(id="run_log", highlight=True)
 
     # ── Events ──────────────────────────────────────────────────────────────
@@ -328,7 +343,6 @@ class GigaAMTUI(App):
             self.notify(f"Не найдено: {path}", severity="error")
             return
 
-        # SSL guard
         m = MODEL_INFO[self._selected_model]
         if not m.asr_ready:
             self.notify(
@@ -340,11 +354,10 @@ class GigaAMTUI(App):
             self.query_one(TabbedContent).active = "model"
             return
 
-        # Switch to the run tab and clear log
         self.query_one(TabbedContent).active = "run"
         log = self.query_one("#run_log", Log)
         progress = self.query_one("#progress", ProgressBar)
-        progress.update(total=4, progress=0)
+        progress.update(total=100, progress=0)
         log.clear()
         log.write_line(
             f"▶ {path.name}  ·  модель {m.version}  ·  "
@@ -354,7 +367,8 @@ class GigaAMTUI(App):
         out_str = self.query_one("#out_path", Input).value.strip()
         out_dir = Path(out_str).expanduser().resolve() if out_str else None
         recursive = self.query_one("#recursive", Switch).value
-        self._run_pipeline_worker(path, out_dir, recursive)
+        force = self.query_one("#force_cache", Switch).value
+        self._run_pipeline_worker(path, out_dir, recursive, force)
 
     def action_save_config(self) -> None:
         try:
@@ -368,11 +382,9 @@ class GigaAMTUI(App):
     # ── Internals ───────────────────────────────────────────────────────────
 
     def _capture_into_cfg(self) -> None:
-        """Pull current widget values into the in-memory ConfigManager."""
         cfg = self.cfg
         cfg.set("model.version", self._selected_model)
 
-        # Segmenter
         target = float(self.query_one("#seg_target", Input).value or 25.0)
         min_s = float(self.query_one("#seg_min", Input).value or 5.0)
         max_s = float(self.query_one("#seg_max", Input).value or 30.0)
@@ -385,12 +397,10 @@ class GigaAMTUI(App):
         cfg.set("segmenter.pad_ms", int(self.query_one("#seg_pad", Input).value or 200))
         cfg.set("segmenter.engine", self._selected_radio("seg_engine", default="silero", strip="eng_"))
 
-        # Backend / device
         cfg.set("model.backend", self._selected_radio("backend_set", default="auto", strip="be_"))
         cfg.set("model.device", self._selected_radio("device_set", default="auto", strip="dv_"))
         cfg.set("model.use_onnx", cfg.get("model.backend") == "onnx")
 
-        # Output dir
         out_str = self.query_one("#out_path", Input).value.strip()
         if out_str:
             cfg.set("output.dir", out_str)
@@ -411,38 +421,70 @@ class GigaAMTUI(App):
         path: Path,
         out_dir: Optional[Path],
         recursive: bool,
+        force: bool,
     ) -> None:
-        """Run the actual pipeline in a worker thread; stream progress to the log."""
-        from gigaam_transcriber.core.converter import collect_files
-        from gigaam_transcriber.core.pipeline import run_pipeline
-
+        """Запустить пайплайн в worker-потоке; стримить ProgressEvent в UI."""
         log = self.query_one("#run_log", Log)
         progress = self.query_one("#progress", ProgressBar)
+        stage_label = self.query_one("#stage_label", Static)
 
         files = collect_files(path, recursive=recursive)
         if not files:
             self.call_from_thread(log.write_line, f"✗ Подходящих файлов не найдено в {path}")
             return
 
-        for idx, fp in enumerate(files, 1):
-            self.call_from_thread(log.write_line, f"\n[{idx}/{len(files)}] {fp.name}")
+        last_stage = {"v": ""}
 
-            def _cb(label: str, cur: int, total: int) -> None:
-                self.call_from_thread(progress.update, total=total, progress=cur)
+        def on_event(ev: ProgressEvent) -> None:
+            self.call_from_thread(progress.update, total=100, progress=ev.percent)
+            head = STAGE_LABEL.get(ev.stage, ev.stage)
+            if ev.cached:
+                head += " (кэш)"
+            if ev.sub_total > 1 and ev.stage == "transcribe":
+                head += f"  {ev.sub_done}/{ev.sub_total}"
+            label = head + (f"  ·  {ev.detail}" if ev.detail else "")
+            self.call_from_thread(stage_label.update, label)
+            # лог: только смены этапа + транскрипция «N/N» — чтобы не флудить
+            if ev.stage != last_stage["v"]:
+                last_stage["v"] = ev.stage
+                self.call_from_thread(log.write_line, f"  · {label}")
+            elif ev.stage == "transcribe" and ev.sub_total > 0 and ev.sub_done == ev.sub_total:
                 self.call_from_thread(log.write_line, f"  · {label}")
 
-            try:
-                txt_path, payload = run_pipeline(
-                    fp, cfg=self.cfg, out_dir=out_dir, progress_cb=_cb
-                )
+        def on_item(idx: int, total: int, fp: Path) -> None:
+            last_stage["v"] = ""
+            self.call_from_thread(log.write_line, f"\n[{idx}/{total}] {fp.name}")
+
+        batch = run_pipeline_batch(
+            files,
+            cfg=self.cfg,
+            out_dir=out_dir,
+            progress_cb=on_event,
+            item_cb=on_item,
+            force=force,
+        )
+
+        for it in batch.items:
+            if it.ok and it.result:
+                tag = ""
+                if it.result.cached_transcripts:
+                    tag = "  (всё из кэша)"
+                elif it.result.cached_segments:
+                    tag = f"  (сегменты из кэша, ASR {it.result.transcribed_count})"
+                elif it.result.transcribed_count:
+                    tag = f"  ({it.result.transcribed_count} ASR)"
                 self.call_from_thread(
                     log.write_line,
-                    f"  ✓ {len(payload['segments'])} сегмент(ов) → {txt_path}",
+                    f"  ✓ {it.file.name}: {len(it.result.payload['segments'])} сегмент(ов), "
+                    f"{format_duration(it.result.payload['duration'] or 0)}, "
+                    f"за {format_duration(it.result.elapsed_seconds)}{tag}",
                 )
-            except Exception as exc:
-                self.call_from_thread(log.write_line, f"  ✗ Ошибка: {exc}")
+                self.call_from_thread(log.write_line, f"    → {it.result.txt_path}")
+            else:
+                self.call_from_thread(log.write_line, f"  ✗ {it.file.name}: {it.error}")
 
-        self.call_from_thread(progress.update, total=4, progress=4)
+        self.call_from_thread(progress.update, total=100, progress=100)
+        self.call_from_thread(stage_label.update, "Готово")
         self.call_from_thread(log.write_line, "\n[bold green]Готово.[/bold green]")
 
 

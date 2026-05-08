@@ -13,11 +13,11 @@ import yaml
 DEFAULTS: dict = {
     "model": {
         "version": "v3_e2e_rnnt",
-        "dir": "./models",
+        "dir": "C:/Users/Meon/.cache/gigaam",
         "device": "auto",
         "backend": "auto",          # auto | torch | onnx
         "use_onnx": False,          # legacy mirror of backend
-        "onnx_dir": "./models/onnx",
+        "onnx_dir": "C:/Users/Meon/.cache/gigaam/onnx",
     },
     "converter": {
         "segment_length": 25,       # only used when segmenter.engine == "fixed"
@@ -28,17 +28,59 @@ DEFAULTS: dict = {
         "engine": "silero",         # silero | fixed
         "target_seconds": 25.0,
         "min_seconds": 5.0,
-        "max_seconds": 30.0,
+        "max_seconds": 25.0,        # жёсткий потолок: GigaAM v3 принимает <= 25s
         "min_silence_ms": 300,
         "pad_ms": 200,
     },
     "output": {
-        "dir": "./output",
-        "segments_dir": "./output/segments",
+        "dir": "F:/Projects/Python/Транскрипция/data",
+        "segments_dir": "F:/Projects/Python/Транскрипция/data/segments",
         "save_json": True,
         "save_txt": True,
         "save_srt": True,
         "cleanup_segments_after_pipeline": False,
+    },
+    "live": {
+        "audio": {
+            "source": "process",
+            "fallback_to_loopback": True,
+        },
+        "segmenter": {
+            "speech_threshold": 0.5,
+            "min_silence_ms": 400,
+            "min_segment_sec": 3.0,
+            "target_segment_sec": 20.0,    # как offline smart_segments — копим до этой длины
+            "long_silence_ms": 1500,       # тишина длиннее — закрываем даже если меньше target
+            "max_segment_sec": 25.0,
+            "soft_max_ratio": 0.85,
+            "pad_ms": 200,
+            "wav_subtype": "FLOAT",        # PCM_16 / PCM_24 / FLOAT — качество сегментов для ASR
+        },
+        "video": {
+            "fps": 30,
+            "crf": 23,
+            "preset": "medium",
+            "pix_fmt": "yuv420p",
+            "max_height": 1080,
+            "fit_mode": "contain",        # contain | stretch | cover — как подгонять кадр после ресайза окна
+            "audio_bitrate": "160k",
+            "cursor": True,
+            "draw_border": False,
+            "encoder": "auto",            # auto | libx264 | h264_nvenc | h264_qsv | h264_amf
+            "nvenc_preset": "p4",         # NVENC: p1(fastest)..p7(slowest), p4 = balanced
+            "nvenc_cq": 23,               # NVENC quality (lower = better, 0=lossless)
+        },
+        "output": {
+            "sessions_dir": "F:/Projects/Python/Транскрипция/data/live",
+            "save_session_wav": True,
+            "save_segments_wav": True,
+            "cleanup_segments_after": False,
+            "incremental_save_every_segment": True,
+        },
+        "ui": {
+            "rms_meter_hz": 10,
+            "auto_open_session_dir": True,
+        },
     },
 }
 

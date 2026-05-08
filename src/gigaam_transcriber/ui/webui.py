@@ -1,48 +1,43 @@
-"""Gradio Web UI for the GigaAM transcription pipeline.
+"""Gradio Web UI — тонкий слой над core.pipeline.
 
-Launched via `python main.py serve`. Reuses run_pipeline() from cli.py so
-the web UI and the CLI always stay in sync.
+Никакой бизнес-логики: формирование артефактов, путей и cleanup делегируется
+в core. UI собирает значения виджетов, вызывает run_pipeline_ex, рендерит
+результат через build_artefacts.
 """
 
 from __future__ import annotations
 
-import datetime as dt
-import json
-import os
-import re
-import sys
 from pathlib import Path
-from typing import Tuple
 
 import gradio as gr
 
-from gigaam_transcriber.config.manager import ConfigManager
-from gigaam_transcriber.core.converter import SUPPORTED_EXTENSIONS
-from gigaam_transcriber.core.pipeline import (
-    cleanup_converted_recursive,
-    cleanup_segments_recursive,
-    run_pipeline,
-    save_srt,
-)
 from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
     MODEL_INFO,
     asr_versions,
     is_cached,
 )
+from gigaam_transcriber.config.manager import ConfigManager
+from gigaam_transcriber.core.converter import SUPPORTED_EXTENSIONS
+from gigaam_transcriber.core.pipeline import (
+    build_artefacts,
+    cleanup,
+    make_run_output_dir,
+    open_in_explorer,
+    run_pipeline_ex,
+    validate_input_extension,
+)
+from gigaam_transcriber.core.progress import ProgressEvent, STAGE_LABEL
 
 
-# Accepted file extensions for the upload widget. We list them with the leading
-# dot because Gradio's `file_types=` parameter expects that form.
 ACCEPTED_FILE_TYPES: list[str] = sorted(SUPPORTED_EXTENSIONS)
 ACCEPTED_HUMAN: str = ", ".join(e.lstrip(".") for e in ACCEPTED_FILE_TYPES)
 
 
-# ── Helpers ─────────────────────────────────────────────────────────────────
+# ── UI helpers (только форматирование, без логики) ──────────────────────────
 
 
-def _model_choices() -> list[Tuple[str, str]]:
-    """[(label, value), ...] — label includes a (cached) marker for clarity."""
+def _model_choices() -> list[tuple[str, str]]:
     out = []
     for v in asr_versions():
         m = MODEL_INFO[v]
@@ -52,11 +47,7 @@ def _model_choices() -> list[Tuple[str, str]]:
 
 
 def _model_help() -> str:
-    """Markdown table of model variants for the UI's info panel."""
-    rows = [
-        "| Версия | Описание | E2E | Кэш |",
-        "|---|---|---|---|",
-    ]
+    rows = ["| Версия | Описание | E2E | Кэш |", "|---|---|---|---|"]
     for v in asr_versions():
         m = MODEL_INFO[v]
         rows.append(
@@ -66,38 +57,19 @@ def _model_help() -> str:
     return "\n".join(rows)
 
 
-# ── Pipeline wrapper for Gradio ─────────────────────────────────────────────
+def _format_progress_label(ev: ProgressEvent) -> str:
+    """Что показать в gr.Progress(desc=…)."""
+    head = STAGE_LABEL.get(ev.stage, ev.stage)
+    if ev.cached:
+        head += " (кэш)"
+    if ev.sub_total > 1 and ev.stage == "transcribe":
+        head += f"  {ev.sub_done}/{ev.sub_total}"
+    if ev.detail:
+        head += f"  ·  {ev.detail}"
+    return head
 
 
-_SLUG_RE = re.compile(r"[^A-Za-z0-9_\-]+")
-
-
-def _slug(name: str) -> str:
-    """Make a filesystem-safe slug from a filename stem."""
-    return _SLUG_RE.sub("_", name).strip("_") or "input"
-
-
-def _ui_output_root(cfg: ConfigManager, src_name: str) -> Path:
-    """Pick a stable, visible output dir for a single Web UI invocation.
-
-    Layout:  <cfg.output.dir>/ui/<YYYYMMDD-HHMMSS>_<slug>/
-    """
-    base = Path(cfg.get("output.dir", "./output")).expanduser().resolve() / "ui"
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    return base / f"{stamp}_{_slug(src_name)}"
-
-
-def _open_in_explorer(path: Path) -> None:
-    """Best-effort open the folder in the OS file manager (Windows / mac / Linux)."""
-    try:
-        if sys.platform == "win32":
-            os.startfile(str(path))         # type: ignore[attr-defined]
-        elif sys.platform == "darwin":
-            os.system(f'open "{path}"')
-        else:
-            os.system(f'xdg-open "{path}"')
-    except Exception:
-        pass
+# ── Gradio handlers ─────────────────────────────────────────────────────────
 
 
 def _transcribe_audio(
@@ -108,64 +80,58 @@ def _transcribe_audio(
     backend: str,
     device: str,
     open_folder: bool,
+    force: bool,
     cfg: ConfigManager,
     progress=gr.Progress(),
 ):
     if not file_path:
         raise gr.Error("Загрузите файл (аудио или видео).")
-
     src = Path(file_path)
+    try:
+        validate_input_extension(src)
+    except ValueError as exc:
+        raise gr.Error(str(exc))
 
-    # Validate extension; the pipeline relies on ffmpeg to convert anything in
-    # SUPPORTED_EXTENSIONS to wav 16k mono.
-    ext = src.suffix.lower()
-    if ext not in SUPPORTED_EXTENSIONS:
-        raise gr.Error(
-            f"Формат {ext or '(без расширения)'} не поддерживается. "
-            f"Попробуйте: {ACCEPTED_HUMAN}."
-        )
-
-    # Apply UI-level overrides into a fresh in-memory config snapshot.
     cfg.set("segmenter.target_seconds", float(target_seconds))
     cfg.set("segmenter.min_silence_ms", int(min_silence_ms))
 
-    # Stable output dir under ./output/ui/<timestamp>_<name>/  (visible to user).
-    out_root = _ui_output_root(cfg, src.stem)
-    out_root.mkdir(parents=True, exist_ok=True)
+    out_root = make_run_output_dir(cfg, src.stem)
 
-    def _cb(label: str, cur: float, total: int) -> None:
-        progress(min(max(cur / total, 0.0), 1.0), desc=label)
+    def _cb(ev: ProgressEvent) -> None:
+        progress(min(max(ev.fraction, 0.0), 1.0), desc=_format_progress_label(ev))
 
-    txt_path, payload = run_pipeline(
-        src, cfg=cfg, model_version=model, backend=backend, device=device,
-        out_dir=out_root, progress_cb=_cb,
-    )
+    try:
+        result = run_pipeline_ex(
+            src, cfg=cfg, model_version=model, backend=backend, device=device,
+            out_dir=out_root, progress_cb=_cb, force=force,
+        )
+    except Exception as exc:
+        raise gr.Error(str(exc))
 
-    # Build artefacts
-    full_text = "\n".join(s["text"] for s in payload["segments"])
-    table = [
-        [s["start_fmt"], s["end_fmt"], round(s["end"] - s["start"], 2), s["text"]]
-        for s in payload["segments"]
-    ]
-
-    json_path = txt_path.with_suffix(".json")
-    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    srt_path = txt_path.with_suffix(".srt")
-    if not srt_path.exists():
-        save_srt(payload["segments"], srt_path)
-
-    saved_path_md = (
-        f"**Сохранено в:**  `{out_root}`\n\n"
-        f"- TXT:  `{txt_path}`\n"
-        f"- JSON: `{json_path}`\n"
-        f"- SRT:  `{srt_path}`"
-    )
+    art = build_artefacts(result, out_root)
 
     if open_folder:
-        _open_in_explorer(out_root)
+        open_in_explorer(out_root)
 
-    return full_text, table, str(txt_path), str(json_path), str(srt_path), saved_path_md
+    return (
+        art.full_text,
+        art.table,
+        str(art.txt_path),
+        str(art.json_path),
+        str(art.srt_path) if art.srt_path else None,
+        art.saved_summary_md,
+    )
+
+
+def _cleanup_action(cfg: ConfigManager, kind: str) -> str:
+    output_root = Path(cfg.get("output.dir", "./output")).expanduser().resolve()
+    rep = cleanup(output_root, kind)
+    if rep.empty:
+        return f"Нет `{kind}/` директорий под `{rep.root}`."
+    return (
+        f"✓ Удалено `{kind}/`: **{rep.dirs}** директор(ий), **{rep.files}** файл(ов), "
+        f"освобождено **{rep.mb:.1f} MB**."
+    )
 
 
 # ── UI builder ──────────────────────────────────────────────────────────────
@@ -177,7 +143,9 @@ def build_ui(cfg: ConfigManager) -> gr.Blocks:
             "# GigaAM Transcriber\n"
             "Загрузите **любой** аудио- или видео-файл — будет автоматически "
             "сконвертирован в WAV 16 kHz моно, нарезан по паузам (silero-vad) "
-            "и распознан с пунктуацией."
+            "и распознан с пунктуацией.\n\n"
+            "_Повторный запуск использует кэш: уже сконвертированный WAV, "
+            "сегменты по manifest и готовый JSON не пересчитываются._"
         )
 
         with gr.Row():
@@ -232,6 +200,16 @@ def build_ui(cfg: ConfigManager) -> gr.Blocks:
                         value=False,
                         label="Открыть папку в проводнике после завершения",
                     )
+                with gr.Accordion("Кэш", open=False):
+                    gr.Markdown(
+                        "По умолчанию пайплайн **не пересчитывает** уже готовое: "
+                        "WAV (если есть), сегменты (по manifest), JSON-транскрипт. "
+                        "Поставьте галку — и всё сделается заново."
+                    )
+                    force = gr.Checkbox(
+                        value=False,
+                        label="Игнорировать кэш (всё пересчитать)",
+                    )
                 with gr.Accordion("Очистка диска", open=False):
                     gr.Markdown(
                         "Промежуточные данные можно удалить — `transcripts/` "
@@ -259,7 +237,7 @@ def build_ui(cfg: ConfigManager) -> gr.Blocks:
 
         go.click(
             fn=lambda *args: _transcribe_audio(*args, cfg=cfg),
-            inputs=[audio, model, target, silence, backend, device, open_folder],
+            inputs=[audio, model, target, silence, backend, device, open_folder, force],
             outputs=[text_out, table_out, txt_file, json_file, srt_file, saved_md],
         )
 
@@ -275,22 +253,6 @@ def build_ui(cfg: ConfigManager) -> gr.Blocks:
         )
 
     return demo
-
-
-def _cleanup_action(cfg: ConfigManager, kind: str) -> str:
-    output_root = Path(cfg.get("output.dir", "./output")).expanduser().resolve()
-    if kind == "segments":
-        dirs, files, size = cleanup_segments_recursive(output_root)
-    elif kind == "converted":
-        dirs, files, size = cleanup_converted_recursive(output_root)
-    else:
-        return f"Неизвестный тип: {kind}"
-    if dirs == 0:
-        return f"Нет `{kind}/` директорий под `{output_root}`."
-    return (
-        f"✓ Удалено `{kind}/`: **{dirs}** директор(ий), **{files}** файл(ов), "
-        f"освобождено **{size / 1_048_576:.1f} MB**."
-    )
 
 
 if __name__ == "__main__":

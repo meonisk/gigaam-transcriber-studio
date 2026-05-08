@@ -119,6 +119,10 @@ def smart_segments(
     for idx, (start, end) in enumerate(chunks_t):
         s_pad = max(0.0, start - pad)
         e_pad = min(total_dur, end + pad)
+        # жёсткий потолок: padded-длина не должна превышать max_seconds
+        # (GigaAM v3 не принимает > 25 sec)
+        if (e_pad - s_pad) > max_seconds:
+            e_pad = s_pad + max_seconds
         s_idx = int(s_pad * SAMPLE_RATE)
         e_idx = int(e_pad * SAMPLE_RATE)
         if e_idx - s_idx < int(0.1 * SAMPLE_RATE):  # < 0.1s — skip noise
@@ -179,7 +183,7 @@ def _greedy_pack(
     last_end: Optional[float] = None
 
     for region_start, region_end in speech:
-        # Long region with no internal pauses: hard-split it.
+        # 1. Long region with no internal pauses: hard-split it.
         if (region_end - region_start) > max_dur:
             cur = region_start
             # If a chunk is already open, close it at last_end (or at cur).
@@ -193,11 +197,18 @@ def _greedy_pack(
                 cur = slice_end
             continue
 
+        # 2. Adding this region would push current chunk past *max_dur* —
+        #    close the current chunk first, then start a new one with this region.
+        if chunk_start is not None and (region_end - chunk_start) > max_dur:
+            chunks.append((chunk_start, last_end))
+            chunk_start = None
+            last_end = None
+
         if chunk_start is None:
             chunk_start = region_start
         last_end = region_end
 
-        # Close chunk if accumulated speech reached target.
+        # 3. Close chunk if accumulated speech reached target.
         if (region_end - chunk_start) >= target:
             chunks.append((chunk_start, region_end))
             chunk_start = None

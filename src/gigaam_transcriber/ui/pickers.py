@@ -61,6 +61,8 @@ def _is_tty() -> bool:
 # пользователь. Подкоманды Typer-приложения остаются доступны через `--help`.
 ACTIONS: List[Choice] = [
     Choice("Полный пайплайн транскрибации", value="transcribe"),
+    Choice("🔴 Live: запись приложения (аудио)", value="live-audio"),
+    Choice("🔴 Live: запись окна (видео+аудио)", value="live-window"),
     Choice("Только конвертация в WAV", value="convert"),
     Choice("Только умная сегментация WAV (silero-vad)", value="segment"),
     Choice("Список моделей с пояснениями", value="models"),

@@ -22,13 +22,37 @@ Config expected (dict):
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
 class TranscriberError(Exception):
     pass
+
+
+@contextlib.contextmanager
+def _suppress_stdio():
+    """Временно перенаправить stdout/stderr в /dev/null.
+
+    gigaam.onnx_utils печатает «filtered by duration», tqdm, и т.п. через
+    обычный print — без logger'а. Чтобы не флудить наш аккуратный progress
+    bar/лог, оборачиваем вызовы в этот контекст.
+    """
+    devnull = open(os.devnull, "w", encoding="utf-8")
+    old_out, old_err = sys.stdout, sys.stderr
+    try:
+        sys.stdout = devnull
+        sys.stderr = devnull
+        yield
+    finally:
+        sys.stdout = old_out
+        sys.stderr = old_err
+        devnull.close()
 
 
 class Transcriber:
@@ -87,9 +111,9 @@ class Transcriber:
     def setup(self) -> None:
         """Load ONNX or PyTorch model according to *self.backend*.
 
-        backend == "onnx"  → require ONNX artifacts; raise if missing.
+        backend == "onnx"  → require valid ONNX artifacts; raise if missing/broken.
         backend == "torch" → always load PyTorch.
-        backend == "auto"  → try ONNX, fall back to PyTorch with a hint.
+        backend == "auto"  → try ONNX, fall back to PyTorch on missing OR invalid.
         """
         if self.backend in ("onnx", "auto"):
             onnx_files = (
@@ -98,25 +122,37 @@ class Transcriber:
                 else []
             )
             if onnx_files:
-                from gigaam.onnx_utils import load_onnx
-
-                print(f"Loading ONNX: version={self.version} dir={self.onnx_dir}")
-                self.onnx_sessions, self.onnx_model_cfg = load_onnx(
-                    str(self.onnx_dir), self.version
+                load_err = self._try_load_onnx(onnx_files)
+                if load_err is None:
+                    return  # ONNX loaded successfully
+                # ONNX present but broken
+                if self.backend == "onnx":
+                    raise TranscriberError(
+                        f"ONNX-файлы для {self.version} битые: {load_err}\n"
+                        f"Папка: {self.onnx_dir}\n"
+                        f"Что делать:\n"
+                        f"  1) удалить старый экспорт: rmdir/s {self.onnx_dir}\n"
+                        f"  2) переэкспортировать:    python main.py export-onnx {self.version}\n"
+                        f"  3) либо перейти на PyTorch: --backend torch"
+                    )
+                # backend == "auto" → fallback на PyTorch с понятным предупреждением
+                print(
+                    f"  ⚠ ONNX в {self.onnx_dir} битые ({load_err}). "
+                    f"Откатываюсь на PyTorch. "
+                    f"Удалите эту папку и сделайте `export-onnx {self.version}`, "
+                    f"чтобы вернуть ускорение."
                 )
-                print(f"  ONNX ready | files={len(onnx_files)}")
-                return
-
-            if self.backend == "onnx":
-                raise TranscriberError(
-                    f"backend=onnx but no .onnx files found in {self.onnx_dir}.\n"
-                    f"Run:  python main.py export-onnx {self.version}"
+            else:
+                if self.backend == "onnx":
+                    raise TranscriberError(
+                        f"backend=onnx but no .onnx files found in {self.onnx_dir}.\n"
+                        f"Run:  python main.py export-onnx {self.version}"
+                    )
+                # backend == "auto" — silent fallback with a tip
+                print(
+                    f"  (no ONNX in {self.onnx_dir} — using PyTorch. "
+                    f"Tip: `export-onnx {self.version}` for faster inference.)"
                 )
-            # backend == "auto" — silent fallback with a tip
-            print(
-                f"  (no ONNX in {self.onnx_dir} — using PyTorch. "
-                f"Tip: `export-onnx {self.version}` for faster inference.)"
-            )
 
         # PyTorch path (library caches weights internally)
         import gigaam
@@ -126,24 +162,93 @@ class Transcriber:
         self.model = gigaam.load_model(self.version, device=device)
         print("  PyTorch model ready")
 
+    def _try_load_onnx(self, onnx_files) -> Optional[str]:
+        """Попытаться загрузить ONNX-сессии. Возвращает строку ошибки или None при успехе.
+
+        Битый decoder.onnx (например, "Duplicate definition of name (h)")
+        ловится здесь и возвращает текст ошибки наружу — `setup` решает,
+        падать или откатиться на PyTorch.
+        """
+        from gigaam.onnx_utils import load_onnx
+
+        try:
+            print(f"Loading ONNX: version={self.version} dir={self.onnx_dir}")
+            self.onnx_sessions, self.onnx_model_cfg = load_onnx(
+                str(self.onnx_dir), self.version
+            )
+            print(f"  ONNX ready | files={len(onnx_files)}")
+            return None
+        except Exception as exc:                                            # pragma: no cover
+            self.onnx_sessions = None
+            self.onnx_model_cfg = None
+            return str(exc).splitlines()[0][:200]
+
     # --- Transcription ------------------------------------------------------
+    @staticmethod
+    def _read_wav_as_array(path: Path | str):
+        """Прочитать WAV в float32 numpy (mono, 16 kHz). Через soundfile, без torchaudio."""
+        import numpy as np
+        import soundfile as sf
+
+        wav, sr = sf.read(str(path), dtype="float32", always_2d=False)
+        if wav.ndim > 1:
+            wav = np.mean(wav, axis=1)
+        if sr != 16000:
+            from scipy.signal import resample_poly                          # type: ignore
+            wav = resample_poly(wav, 16000, sr).astype(np.float32)
+        return wav
+
     def transcribe(self, audio_path: Path | str) -> str:
+        """Транскрибировать один файл (для совместимости со старым кодом)."""
+        return self.transcribe_batch([audio_path])[0]
+
+    def transcribe_batch(
+        self,
+        audio_paths: List[Path | str],
+        *,
+        batch_size: int = 16,
+    ) -> List[str]:
+        """Транскрибировать список файлов одним вызовом ONNX (или поштучно для PyTorch).
+
+        ONNX-путь: читаем все WAV в numpy через soundfile (минуя torchaudio →
+        torchcodec, который на Windows ломается без FFmpeg full-shared DLL),
+        и шлём батчем в `gigaam.onnx_utils.infer_onnx`. На батче из 16
+        сегментов это в ~10-20 раз быстрее, чем 16 одиночных вызовов:
+        ORT прогоняет encoder одной матрицей, RNN-T декодер тоже батчится.
+
+        PyTorch-путь: модель GigaAM API per-file, поэтому здесь честно
+        итерируемся, но сообщения gigaam'а глушим, чтобы не флудить лог.
         """
-        Transcribe a single audio file (GigaAM expects <= ~25 seconds depending on version).
-        Returns plain string.
-        """
-        path_str = str(audio_path)
+        if not audio_paths:
+            return []
 
         if self.onnx_sessions is not None:
             from gigaam.onnx_utils import infer_onnx
 
-            return str(infer_onnx(path_str, self.onnx_model_cfg, self.onnx_sessions))
+            wavs = [self._read_wav_as_array(p) for p in audio_paths]
+            # gigaam внутри AudioDataset.__init__ печатает "filtered by duration"
+            # — заглушаем stdout/stderr на время вызова.
+            with _suppress_stdio():
+                result = infer_onnx(
+                    wavs,
+                    self.onnx_model_cfg,
+                    self.onnx_sessions,
+                    batch_size=batch_size,
+                    progress=False,
+                )
+            if isinstance(result, list):
+                return [str(t) for t in result]
+            return [str(result)]
 
         if self.model is None:
             raise TranscriberError("Model not loaded. Call setup() first.")
 
-        # Official API: model.transcribe(path_str) -> str
-        return str(self.model.transcribe(path_str))
+        out: List[str] = []
+        for p in audio_paths:
+            with _suppress_stdio():
+                tr_out = self.model.transcribe(str(p))
+            out.append(getattr(tr_out, "text", tr_out) if not isinstance(tr_out, str) else tr_out)
+        return out
 
     def transcribe_segments(
         self,
@@ -208,10 +313,13 @@ class Transcriber:
             print(f"  → {tp}")
 
     # --- ONNX export --------------------------------------------------------
-    def export_onnx(self, onnx_dir: Path | str | None = None) -> Path:
+    def export_onnx(self, onnx_dir: Path | str | None = None, *, force: bool = False) -> Path:
         """
         Export current PyTorch model to ONNX into a per-version directory.
         Returns the directory used.
+
+        force=True wipes the target directory first — нужно после битого
+        экспорта (см. `Duplicate definition of name (h)` для v3_e2e_rnnt).
         """
         if self.model is None:
             # Auto-load PyTorch if caller forgot setup() — convenient for
@@ -224,6 +332,10 @@ class Transcriber:
         # Default: <onnx_base_dir>/<version>/
         target = Path(onnx_dir) if onnx_dir is not None else self.onnx_dir
         target = target.expanduser().resolve()
+        if force and target.exists():
+            import shutil as _sh
+            print(f"  --force: wiping {target}")
+            _sh.rmtree(target, ignore_errors=True)
         target.mkdir(parents=True, exist_ok=True)
 
         print(f"Exporting to ONNX → {target}")
@@ -238,6 +350,34 @@ class Transcriber:
                 ) from exc
             raise
         print("ONNX export complete.")
+
+        # Post-validate: пробуем загрузить через ORT. Если падает на
+        # `Duplicate definition of name` (известный баг torch.onnx для RNN-T) —
+        # запускаем SSA-фикс и валидируем повторно.
+        from gigaam_transcriber.core.onnx_fix import (
+            fix_onnx_dir,
+            validate_onnx_loadable,
+        )
+
+        ok, err = validate_onnx_loadable(target)
+        if not ok:
+            print(f"  ⚠ ORT не открыл экспорт: {err}")
+            print("    Запускаю SSA-фикс (уникализация имён в графах)…")
+            fixed = fix_onnx_dir(target)
+            renames = sum(n for _, n in fixed if n > 0)
+            for p, n in fixed:
+                if n > 0:
+                    print(f"      • {p.name}: {n} переименовани(й)")
+            print(f"    Всего переименований: {renames}")
+            ok2, err2 = validate_onnx_loadable(target)
+            if ok2:
+                print("  ✓ После фикса ORT грузит экспорт.")
+            else:
+                print(f"  ✗ Фикс не помог: {err2}")
+                print(
+                    "    Используйте PyTorch-бэкенд: `--backend torch` "
+                    "или `model.backend: torch` в config.yaml."
+                )
         return target
 
 
