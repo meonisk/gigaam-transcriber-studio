@@ -28,13 +28,12 @@ RUN apt-get update \
 WORKDIR /app
 
 # Install minimal deps for CPU image (no NVIDIA wheels).
-COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir \
-        typer rich PyYAML soundfile numpy \
-        onnx onnxruntime gradio silero-vad \
-        torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
- && pip install --no-cache-dir \
-        "git+https://github.com/salute-developers/GigaAM.git@8e788800237b6ddaf94763cf70b0b154e35fb834#egg=gigaam"
+        torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+
+COPY pyproject.toml /app/pyproject.toml
+COPY src /app/src
+RUN pip install --no-cache-dir /app
 
 COPY . /app
 
@@ -64,14 +63,12 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir \
-        typer rich PyYAML soundfile numpy \
-        onnx onnxruntime-gpu gradio silero-vad \
- && pip install --no-cache-dir \
-        torch torchaudio --index-url https://download.pytorch.org/whl/cu124 \
- && pip install --no-cache-dir \
-        "git+https://github.com/salute-developers/GigaAM.git@8e788800237b6ddaf94763cf70b0b154e35fb834#egg=gigaam"
+        torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+
+COPY pyproject.toml /app/pyproject.toml
+COPY src /app/src
+RUN pip install --no-cache-dir "/app[gpu]"
 
 COPY . /app
 

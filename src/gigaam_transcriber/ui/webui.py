@@ -16,10 +16,10 @@ from typing import Tuple
 
 import gradio as gr
 
-from cli import _save_srt, run_pipeline
-from config_manager import ConfigManager
-from converter import SUPPORTED_EXTENSIONS
-from model_catalog import (
+from gigaam_transcriber.ui.cli import _save_srt, run_pipeline
+from gigaam_transcriber.config.manager import ConfigManager
+from gigaam_transcriber.core.converter import SUPPORTED_EXTENSIONS
+from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
     MODEL_INFO,
     asr_versions,

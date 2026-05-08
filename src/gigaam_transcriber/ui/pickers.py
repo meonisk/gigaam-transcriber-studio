@@ -18,7 +18,7 @@ from typing import List, Optional
 import questionary
 from questionary import Choice, Style
 
-from model_catalog import (
+from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
     MODEL_INFO,
     ORDERED_VERSIONS,

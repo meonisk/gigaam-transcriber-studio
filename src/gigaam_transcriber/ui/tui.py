@@ -48,8 +48,8 @@ from textual.widgets import (
     TabPane,
 )
 
-from config_manager import ConfigManager
-from model_catalog import (
+from gigaam_transcriber.config.manager import ConfigManager
+from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
     MODEL_INFO,
     ORDERED_VERSIONS,

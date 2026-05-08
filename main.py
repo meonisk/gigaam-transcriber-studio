@@ -10,7 +10,7 @@ if sys.platform == "win32":
     except (AttributeError, OSError):
         pass
 
-from cli import app
+from gigaam_transcriber.ui.cli import app
 
 
 if __name__ == "__main__":

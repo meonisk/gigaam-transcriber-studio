@@ -9,11 +9,14 @@
 ## Установка
 
 ```bash
-pip install -r requirements.txt
+pip install -e .
 # ffmpeg должен быть в PATH:
 #   Ubuntu/Debian: sudo apt install ffmpeg
 #   Windows:       winget install ffmpeg
 ```
+
+После `pip install -e .` доступна точка входа `gigaam-cli` (плюс работает
+`python main.py`).
 
 ## Быстрый старт (CLI)
 
@@ -119,16 +122,32 @@ python main.py config set segmenter.target_seconds 20
 ## Структура
 
 ```
-cli.py             # Typer + Rich CLI (точка входа)
-main.py            # тонкий launcher
-transcriber.py     # обёртка GigaAM (PyTorch / ONNX)
-converter.py       # ffmpeg → WAV (16k mono)
-segmenter.py       # silero-vad умная нарезка
-model_catalog.py   # описания v3_*
-config_manager.py  # YAML config
-webui.py           # Gradio UI
-config.yaml        # настройки
-Dockerfile         # multi-stage CPU + GPU
-docker-compose.yml # профили cpu/gpu
-GigaAM/            # vendored upstream (editable install)
+src/gigaam_transcriber/
+├─ core/
+│  ├─ transcriber.py   # обёртка GigaAM (PyTorch / ONNX)
+│  ├─ converter.py     # ffmpeg → WAV (16k mono)
+│  └─ segmenter.py     # silero-vad умная нарезка
+├─ ui/
+│  ├─ cli.py           # Typer + Rich CLI
+│  ├─ tui.py           # Textual TUI
+│  ├─ webui.py         # Gradio Web UI
+│  └─ pickers.py       # интерактивные меню (questionary)
+└─ config/
+   ├─ manager.py       # YAML config (config.yaml)
+   └─ catalog.py       # каталог моделей GigaAM (v3_*)
+
+scripts/
+└─ download_models.py  # офлайн-скачивание GigaAM/Whisper/Vosk/NeMo
+
+main.py                # тонкий launcher (точка входа)
+config.yaml            # настройки пайплайна
+pyproject.toml         # метаданные пакета и зависимости
+Dockerfile             # multi-stage CPU + GPU
+docker-compose.yml     # профили cpu/gpu
+GigaAM/                # upstream submodule (pinned)
+data/                  # вход (gitignored)
+output/                # результаты (gitignored)
+models/                # ONNX-кэш (gitignored)
+tests/                 # (зарезервировано)
+docs/                  # (зарезервировано)
 ```

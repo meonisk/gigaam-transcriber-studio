@@ -42,21 +42,21 @@ from rich.progress import (
 )
 from rich.table import Table
 
-from config_manager import ConfigManager
-from converter import (
+from gigaam_transcriber.config.manager import ConfigManager
+from gigaam_transcriber.core.converter import (
     AudioConverter,
     SUPPORTED_EXTENSIONS,
     collect_files,
     require_ffmpeg,
 )
-from model_catalog import (
+from gigaam_transcriber.config.catalog import (
     DEFAULT_RECOMMENDED,
     MODEL_INFO,
     ORDERED_VERSIONS,
     asr_versions,
     is_cached,
 )
-from pickers import (
+from gigaam_transcriber.ui.pickers import (
     pick_action,
     pick_backend,
     pick_device,
@@ -65,7 +65,7 @@ from pickers import (
     pick_text,
     pick_yes_no,
 )
-from transcriber import Transcriber, TranscriberError
+from gigaam_transcriber.core.transcriber import Transcriber, TranscriberError
 
 console = Console()
 err_console = Console(stderr=True)

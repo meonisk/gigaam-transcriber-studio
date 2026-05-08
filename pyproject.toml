@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gigaam-transcriber"
+version = "0.1.0"
+description = "CLI / TUI / Web UI для русскоязычной транскрипции на GigaAM с silero-vad сегментацией и ONNX-ускорением."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Meonisk", email = "meon4ik.code@gmail.com" }]
+keywords = ["asr", "speech-to-text", "gigaam", "russian", "transcription", "onnx"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Operating System :: OS Independent",
+]
+
+dependencies = [
+    "typer>=0.12",
+    "rich>=13",
+    "PyYAML>=6",
+    "soundfile>=0.13",
+    "numpy>=1.24",
+    "silero-vad>=5.1",
+    "onnx>=1.20",
+    "onnxruntime>=1.18",
+    "onnxscript>=0.6",
+    "gradio>=4.40",
+    "textual>=0.80",
+    "questionary>=2.0",
+    "torch>=2.4",
+    "torchaudio>=2.4",
+    "huggingface_hub>=0.24",
+    "requests>=2.31",
+    "tqdm>=4.66",
+    "gigaam @ git+https://github.com/salute-developers/GigaAM.git@8e788800237b6ddaf94763cf70b0b154e35fb834",
+]
+
+[project.optional-dependencies]
+gpu = ["onnxruntime-gpu>=1.18"]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+gigaam-cli = "gigaam_transcriber.ui.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/salute-developers/GigaAM"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+gigaam_transcriber = ["py.typed"]

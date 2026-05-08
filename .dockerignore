@@ -14,15 +14,12 @@ venv/
 .vscode/
 
 # Локальный кэш моделей и временные артефакты
+models/
 models_temp/
 output/
 segments/
 converted_audio/
 data/
-
-# Старые версии проекта
-Все\ прошлое/
-Оно\ рабоатет/
 
 # Vendored GigaAM не нужен в образе — pip ставит из git
 GigaAM/
@@ -30,3 +27,4 @@ GigaAM/
 # Локальные планы/заметки
 .claude/
 *.log
+logs_*.txt
