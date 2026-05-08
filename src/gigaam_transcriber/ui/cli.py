@@ -247,7 +247,7 @@ def _segment(
         return conv.segment_fixed(wav, segments_dir)
     # silero (default), with graceful fallback
     try:
-        from segmenter import smart_segments
+        from gigaam_transcriber.core.segmenter import smart_segments
 
         return smart_segments(
             wav,
@@ -385,7 +385,7 @@ def cmd_segment(
     pad_ms: int = typer.Option(200, "--pad", help="Padding по краям, мс."),
     out: Optional[Path] = typer.Option(None, "--out", "-o"),
 ):
-    from segmenter import smart_segments
+    from gigaam_transcriber.core.segmenter import smart_segments
 
     out_dir = (out or Path("./output/segments") / wav.stem).expanduser().resolve()
     console.print(f"Сегментация → [cyan]{out_dir}[/cyan]")
@@ -493,7 +493,7 @@ def cmd_tui(
     config: str = typer.Option("config.yaml", "--config", "-c"),
 ):
     try:
-        from tui import run_tui
+        from gigaam_transcriber.ui.tui import run_tui
     except ImportError as exc:
         err_console.print(
             f"[red]textual не установлен[/red]: {exc}\n"
@@ -515,7 +515,7 @@ def cmd_serve(
     config: str = typer.Option("config.yaml", "--config", "-c"),
 ):
     try:
-        from webui import build_ui
+        from gigaam_transcriber.ui.webui import build_ui
     except ImportError as exc:
         err_console.print(
             f"[red]gradio не установлен[/red]: {exc}\n"

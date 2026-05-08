@@ -413,8 +413,8 @@ class GigaAMTUI(App):
         recursive: bool,
     ) -> None:
         """Run the actual pipeline in a worker thread; stream progress to the log."""
-        from cli import run_pipeline
-        from converter import collect_files
+        from gigaam_transcriber.ui.cli import run_pipeline
+        from gigaam_transcriber.core.converter import collect_files
 
         log = self.query_one("#run_log", Log)
         progress = self.query_one("#progress", ProgressBar)
