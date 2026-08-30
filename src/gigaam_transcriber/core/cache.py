@@ -154,8 +154,19 @@ def write_segments_cache(
 # ── Транскрипты ─────────────────────────────────────────────────────────────
 
 
+def artefact_path(out_stem: Path, extension: str) -> Path:
+    """Приклеить расширение к «стему» вывода.
+
+    `Path.with_suffix` заменяет последнюю точечную часть имени, поэтому для
+    файла вида «След (zaycev.net)_gigaam» он отрезал бы «.net)_gigaam» и
+    транскрипт сохранялся бы как «След (zaycev.txt». Точка в имени исходника —
+    норма, поэтому расширение всегда добавляем, а не подменяем.
+    """
+    return out_stem.with_name(out_stem.name + extension)
+
+
 def transcript_json_path(out_stem: Path) -> Path:
-    return out_stem.with_suffix(".json")
+    return artefact_path(out_stem, ".json")
 
 
 def read_transcript_cache(

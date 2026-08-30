@@ -45,6 +45,7 @@ err_console = Console(stderr=True)
 
 # id → (имя файла, описание)
 APPS: list[tuple[str, str, str]] = [
+    ("desktop",     "run_desktop.py",     "Файлы → текст по говорящим (простое окно)"),
     ("gui",         "run_gui.py",         "🔴 Live GUI (Tkinter, простое окно)"),
     ("transcribe",  "run_transcribe.py",  "Batch-транскрипция файла или папки"),
     ("live-audio",  "run_live_audio.py",  "🔴 Live: запись аудио приложения (CLI)"),

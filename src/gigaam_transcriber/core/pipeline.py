@@ -44,6 +44,7 @@ from gigaam_transcriber.config.catalog import (
 from gigaam_transcriber.config.manager import ConfigManager
 from gigaam_transcriber.core.cache import (
     SegParams,
+    artefact_path,
     merge_partial_results,
     read_segments_cache,
     read_transcript_cache,
@@ -54,6 +55,7 @@ from gigaam_transcriber.core.converter import (
     AudioConverter,
     SUPPORTED_EXTENSIONS,
     collect_files,
+    converted_wav_name,
     require_ffmpeg,
 )
 from gigaam_transcriber.core.progress import (
@@ -109,7 +111,32 @@ def save_srt(segments: List[dict], srt_path: Path) -> None:
     srt_path.parent.mkdir(parents=True, exist_ok=True)
     with open(srt_path, "w", encoding="utf-8") as fh:
         for i, seg in enumerate(segments, 1):
-            fh.write(f"{i}\n{_ts(seg['start'])} --> {_ts(seg['end'])}\n{seg['text']}\n\n")
+            speaker = str(seg.get("speaker", "")).strip()
+            prefix = f"[{speaker}] " if speaker else ""
+            fh.write(f"{i}\n{_ts(seg['start'])} --> {_ts(seg['end'])}\n{prefix}{seg['text']}\n\n")
+
+
+def transcript_text(segments: List[dict]) -> str:
+    """Human-readable transcript, with speaker labels when available."""
+    lines: List[str] = []
+    previous = None
+    for segment in segments:
+        text = str(segment.get("text", "")).strip()
+        if not text:
+            continue
+        speaker = str(segment.get("speaker", "")).strip()
+        if speaker:
+            # Keep every ASR segment on a line, but avoid repeating a label
+            # while the same person continues speaking.
+            if speaker != previous:
+                lines.append(f"{speaker}: {text}")
+            elif lines:
+                lines[-1] += f" {text}"
+            previous = speaker
+        else:
+            lines.append(text)
+            previous = None
+    return "\n".join(lines) + ("\n" if lines else "")
 
 
 # ── Очистка ─────────────────────────────────────────────────────────────────
@@ -227,8 +254,12 @@ def segment_audio(
 ) -> List[Tuple[Path, float, float]]:
     """Нарезать WAV по конфигу. silero (умная VAD) с откатом на fixed-window."""
     engine = str(seg_cfg.get("engine", "silero")).lower()
+    # The fixed-window fallback must honour the same hard ceiling as silero:
+    # converter.segment_length defaults to 25 s, which is exactly GigaAM's
+    # short-form limit and leaves no margin for rounding.
+    window = max(1, int(float(seg_cfg.get("max_seconds", 30.0))))
     if engine == "fixed":
-        return conv.segment_fixed(wav, segments_dir)
+        return conv.segment_fixed(wav, segments_dir, segment_length=window)
     try:
         from gigaam_transcriber.core.segmenter import smart_segments
 
@@ -243,7 +274,7 @@ def segment_audio(
         )
     except Exception as exc:
         log.warning("silero-vad недоступен (%s); fallback на fixed-window.", exc)
-        return conv.segment_fixed(wav, segments_dir)
+        return conv.segment_fixed(wav, segments_dir, segment_length=window)
 
 
 # ── Артефакты для UI ────────────────────────────────────────────────────────
@@ -281,7 +312,7 @@ def build_artefacts(result: PipelineResult, original_dir: Path) -> Artefacts:
     Возвращает текст, таблицу сегментов и markdown-сводку «куда сохранили».
     """
     segs = result.payload.get("segments", [])
-    full_text = "\n".join(s.get("text", "") for s in segs)
+    full_text = transcript_text(segs).rstrip()
     table = [
         [
             s.get("start_fmt", ""),
@@ -450,7 +481,7 @@ def run_pipeline_ex(
 
     # 1) Convert ────────────────────────────────────────────────────────────
     conv = AudioConverter(cfg.data["converter"])
-    out_wav = conv_dir / f"{input_path.stem}.wav"
+    out_wav = conv_dir / converted_wav_name(input_path)
     convert_cached = out_wav.exists() and out_wav.stat().st_size > 0 and not force
     if convert_cached:
         emit(ProgressEvent(
@@ -605,7 +636,37 @@ def run_pipeline_ex(
         # Защита от форс-слотов с None.
         results = [s for s in slots if s is not None]
 
-    # 4) Save ──────────────────────────────────────────────────────────────
+    # 4) Speaker diarization ───────────────────────────────────────────────
+    if cfg.get("diarization.enabled", True):
+        emit(ProgressEvent(
+            stage="diarize", label=STAGE_LABEL["diarize"],
+            detail="подготовка локальных ONNX-моделей…", sub_done=0, sub_total=1,
+        ))
+        from gigaam_transcriber.core.diarizer import SpeakerDiarizer, assign_speakers
+
+        def diarization_progress(detail: str) -> None:
+            emit(ProgressEvent(
+                stage="diarize", label=STAGE_LABEL["diarize"],
+                detail=detail, sub_done=0, sub_total=1,
+            ))
+
+        turns = SpeakerDiarizer(cfg.data).process(wav, diarization_progress)
+        results = assign_speakers(results, turns)
+        # Считаем голоса по транскрипту: кластеры, попавшие только в паузы,
+        # пользователь в тексте всё равно не увидит.
+        voices = {r.get("speaker_id") for r in results} - {None}
+        emit(ProgressEvent(
+            stage="diarize", label=STAGE_LABEL["diarize"],
+            detail=f"найдено голосов: {len(voices)}",
+            sub_done=1, sub_total=1,
+        ))
+    else:
+        emit(ProgressEvent(
+            stage="diarize", label=STAGE_LABEL["diarize"], detail="отключено",
+            sub_done=1, sub_total=1, cached=True,
+        ))
+
+    # 5) Save ──────────────────────────────────────────────────────────────
     emit(ProgressEvent(stage="save", label=STAGE_LABEL["save"],
                        sub_done=0, sub_total=2))
     duration = float(segments[-1][2]) if segments else 0.0
@@ -617,21 +678,19 @@ def run_pipeline_ex(
 
     out_stem.parent.mkdir(parents=True, exist_ok=True)
     if cfg.get("output.save_json", True):
-        out_stem.with_suffix(".json").write_text(
+        artefact_path(out_stem, ".json").write_text(
             json.dumps(payload, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
     if cfg.get("output.save_txt", True):
-        txt_body = "\n".join(r.get("text", "") for r in results)
-        if results:
-            txt_body += "\n"
-        out_stem.with_suffix(".txt").write_text(txt_body, encoding="utf-8")
+        txt_body = transcript_text(results)
+        artefact_path(out_stem, ".txt").write_text(txt_body, encoding="utf-8")
     emit(ProgressEvent(stage="save", label=STAGE_LABEL["save"],
                        detail="JSON + TXT", sub_done=1, sub_total=2))
 
     srt_path: Optional[Path] = None
     if cfg.get("output.save_srt", True):
-        srt_path = out_stem.with_suffix(".srt")
+        srt_path = artefact_path(out_stem, ".srt")
         save_srt(results, srt_path)
     emit(ProgressEvent(stage="save", label=STAGE_LABEL["save"],
                        detail="SRT" if srt_path else "TXT/JSON",
@@ -655,8 +714,8 @@ def run_pipeline_ex(
     ))
 
     return PipelineResult(
-        txt_path=out_stem.with_suffix(".txt"),
-        json_path=out_stem.with_suffix(".json"),
+        txt_path=artefact_path(out_stem, ".txt"),
+        json_path=artefact_path(out_stem, ".json"),
         srt_path=srt_path,
         payload=payload,
         cached_segments=seg_cached,

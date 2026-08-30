@@ -13,11 +13,11 @@ import yaml
 DEFAULTS: dict = {
     "model": {
         "version": "v3_e2e_rnnt",
-        "dir": "C:/Users/Meon/.cache/gigaam",
+        "dir": "~/.cache/gigaam",
         "device": "auto",
         "backend": "auto",          # auto | torch | onnx
         "use_onnx": False,          # legacy mirror of backend
-        "onnx_dir": "C:/Users/Meon/.cache/gigaam/onnx",
+        "onnx_dir": "~/.cache/gigaam/onnx",
     },
     "converter": {
         "segment_length": 25,       # only used when segmenter.engine == "fixed"
@@ -32,9 +32,16 @@ DEFAULTS: dict = {
         "min_silence_ms": 300,
         "pad_ms": 200,
     },
+    "diarization": {
+        "enabled": True,
+        "model_dir": "",
+        "num_speakers": 0,
+        "threshold": 0.5,
+        "num_threads": 4,
+    },
     "output": {
-        "dir": "F:/Projects/Python/Транскрипция/data",
-        "segments_dir": "F:/Projects/Python/Транскрипция/data/segments",
+        "dir": "./data",
+        "segments_dir": "./data/segments",
         "save_json": True,
         "save_txt": True,
         "save_srt": True,
@@ -71,7 +78,7 @@ DEFAULTS: dict = {
             "nvenc_cq": 23,               # NVENC quality (lower = better, 0=lossless)
         },
         "output": {
-            "sessions_dir": "F:/Projects/Python/Транскрипция/data/live",
+            "sessions_dir": "./data/live",
             "save_session_wav": True,
             "save_segments_wav": True,
             "cleanup_segments_after": False,

@@ -8,6 +8,7 @@ ProgressEvent, а UI лишь форматирует. Событие самод�
     convert     ffmpeg → mono 16 kHz WAV
     segment     silero-vad → список чанков
     transcribe  GigaAM → текст для каждого чанка
+    diarize     определение говорящих
     save        запись TXT/JSON/SRT
 
 Ядро также эмитит служебные события: 'init', 'done', 'error'.
@@ -21,12 +22,13 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional
 
 
-STAGE_ORDER = ("convert", "segment", "transcribe", "save")
+STAGE_ORDER = ("convert", "segment", "transcribe", "diarize", "save")
 STAGE_LABEL = {
     "init":       "Подготовка",
     "convert":    "Конвертация в WAV",
     "segment":    "Поиск пауз и сегментация",
     "transcribe": "Транскрипция",
+    "diarize":    "Определение говорящих",
     "save":       "Сохранение",
     "done":       "Готово",
     "error":      "Ошибка",

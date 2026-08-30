@@ -27,6 +27,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -157,9 +158,36 @@ class Transcriber:
         # PyTorch path (library caches weights internally)
         import gigaam
 
+        # Убирает ffmpeg-процесс (и мигающее консольное окно) на каждый сегмент.
+        from gigaam_transcriber.core.gigaam_audio import install as install_audio_reader
+
+        install_audio_reader()
+
         device = self._resolve_device()
         print(f"Loading PyTorch GigaAM: version={self.version} device={device}")
-        self.model = gigaam.load_model(self.version, device=device)
+        self.model_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.model = gigaam.load_model(
+                self.version, device=device, download_root=str(self.model_dir)
+            )
+        except AssertionError as exc:
+            # GigaAM writes directly to the final .ckpt path.  If the first
+            # download is interrupted, the partial file remains there and all
+            # following launches fail its checksum without retrying.  Remove
+            # only that verified-corrupt checkpoint and download it once more.
+            if "Model checksum failed" not in str(exc):
+                raise
+            corrupt_checkpoint = self.model_dir / f"{self.version}.ckpt"
+            try:
+                corrupt_checkpoint.unlink(missing_ok=True)
+            except OSError as remove_exc:
+                raise TranscriberError(
+                    f"Повреждена модель {corrupt_checkpoint}, но удалить её "
+                    f"автоматически не удалось: {remove_exc}"
+                ) from exc
+            self.model = gigaam.load_model(
+                self.version, device=device, download_root=str(self.model_dir)
+            )
         print("  PyTorch model ready")
 
     def _try_load_onnx(self, onnx_files) -> Optional[str]:
@@ -245,9 +273,40 @@ class Transcriber:
 
         out: List[str] = []
         for p in audio_paths:
-            with _suppress_stdio():
-                tr_out = self.model.transcribe(str(p))
-            out.append(getattr(tr_out, "text", tr_out) if not isinstance(tr_out, str) else tr_out)
+            try:
+                with _suppress_stdio():
+                    tr_out = self.model.transcribe(str(p))
+                text = getattr(tr_out, "text", tr_out) if not isinstance(tr_out, str) else tr_out
+            except ValueError as exc:
+                # GigaAM short-form rejects even a tiny amount above 25 s.
+                # Padding/rounding can push an otherwise valid VAD segment over
+                # that boundary, so transparently use its built-in long-form
+                # splitter instead of failing the whole input file.
+                if "Too long wav file" not in str(exc):
+                    raise
+                # Do not call GigaAM.transcribe_longform here: it imports the
+                # heavyweight optional pyannote stack.  A portable build can
+                # safely split this already-small WAV into <= 24 s pieces.
+                import soundfile as sf
+
+                wav, sample_rate = sf.read(str(p), dtype="float32", always_2d=False)
+                max_samples = 24 * int(sample_rate)
+                part_texts: List[str] = []
+                with tempfile.TemporaryDirectory(dir=str(Path(p).parent)) as tmp_dir:
+                    for part_no, start in enumerate(range(0, len(wav), max_samples)):
+                        part_path = Path(tmp_dir) / f"part_{part_no:03d}.wav"
+                        sf.write(str(part_path), wav[start:start + max_samples], sample_rate, subtype="PCM_16")
+                        with _suppress_stdio():
+                            part_out = self.model.transcribe(str(part_path))
+                        part_text = (
+                            getattr(part_out, "text", part_out)
+                            if not isinstance(part_out, str)
+                            else part_out
+                        )
+                        if str(part_text).strip():
+                            part_texts.append(str(part_text).strip())
+                text = " ".join(part_texts)
+            out.append(str(text))
         return out
 
     def transcribe_segments(
@@ -291,6 +350,8 @@ class Transcriber:
         original: str = "",
         duration: Optional[float] = None,
     ) -> None:
+        from gigaam_transcriber.core.cache import artefact_path
+
         output_stem.parent.mkdir(parents=True, exist_ok=True)
 
         payload = {
@@ -300,13 +361,13 @@ class Transcriber:
         }
 
         if self.save_json:
-            jp = output_stem.with_suffix(".json")
+            jp = artefact_path(output_stem, ".json")
             with open(jp, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
             print(f"  → {jp}")
 
         if self.save_txt:
-            tp = output_stem.with_suffix(".txt")
+            tp = artefact_path(output_stem, ".txt")
             full = "\n".join(r.get("text", "") for r in results)
             with open(tp, "w", encoding="utf-8") as f:
                 f.write(full)
@@ -327,7 +388,10 @@ class Transcriber:
             import gigaam
             device = self._resolve_device()
             print(f"Loading PyTorch GigaAM for export: version={self.version} device={device}")
-            self.model = gigaam.load_model(self.version, device=device)
+            self.model_dir.mkdir(parents=True, exist_ok=True)
+            self.model = gigaam.load_model(
+                self.version, device=device, download_root=str(self.model_dir)
+            )
 
         # Default: <onnx_base_dir>/<version>/
         target = Path(onnx_dir) if onnx_dir is not None else self.onnx_dir

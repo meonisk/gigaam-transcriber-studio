@@ -26,9 +26,12 @@ dependencies = [
     "soundfile>=0.13",
     "numpy>=1.24",
     "silero-vad>=5.1",
-    "onnx>=1.20",
+    # GigaAM pins onnx==1.19.* / onnxruntime==1.23.*; a higher floor here makes
+    # pip report an unsatisfiable conflict on every install.
+    "onnx>=1.19",
     "onnxruntime>=1.18",
     "onnxscript>=0.6",
+    "sherpa-onnx>=1.10.28",
     "gradio>=4.40",
     "textual>=0.80",
     "questionary>=2.0",
@@ -61,3 +64,8 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 gigaam_transcriber = ["py.typed"]
+
+[tool.pytest.ini_options]
+# Without an explicit root pytest walks .build-venv/, GigaAM/ and dist/,
+# which takes minutes and imports third-party test suites.
+testpaths = ["tests"]

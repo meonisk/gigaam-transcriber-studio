@@ -1,10 +1,10 @@
 model:
   version: v3_e2e_rnnt        # лучший выбор для финальных транскриптов
-  dir: C:/Users/Meon/.cache/gigaam
+  dir: ~/.cache/gigaam
   device: auto                # auto | cpu | cuda
   backend: auto               # auto | torch | onnx
   use_onnx: true              # legacy alias of backend=onnx (kept for compat)
-  onnx_dir: C:/Users/Meon/.cache/gigaam/onnx
+  onnx_dir: ~/.cache/gigaam/onnx
 
 converter:
   segment_length: 25          # используется только при segmenter.engine=fixed
@@ -19,9 +19,16 @@ segmenter:
   min_silence_ms: 300
   pad_ms: 200
 
+diarization:
+  enabled: true                 # локально определять «Говорящий 1/2/…»
+  model_dir: ""                 # пусто → %LOCALAPPDATA%/GigaAM Transcriber/models
+  num_speakers: 0               # 0 = определить автоматически
+  threshold: 0.5                # меньше → больше найденных голосов
+  num_threads: 4
+
 output:
-  dir: F:/Projects/Python/Транскрипция/data
-  segments_dir: F:/Projects/Python/Транскрипция/data/segments
+  dir: ./data
+  segments_dir: ./data/segments
   save_json: true
   save_txt: true
   save_srt: true
@@ -68,7 +75,7 @@ live:
     nvenc_preset: p4             # NVENC: p1(fastest)..p7(slowest); p4 ≈ balanced
     nvenc_cq: 23                 # NVENC constant-quality (0=lossless..51=worst)
   output:
-    sessions_dir: F:/Projects/Python/Транскрипция/data/live
+    sessions_dir: ./data/live
     save_session_wav: true
     save_segments_wav: true
     cleanup_segments_after: false

@@ -24,11 +24,14 @@ from __future__ import annotations
 
 import logging
 import shutil
+import os
 import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import List, Optional
+
+from gigaam_transcriber.core.proc import no_window_kwargs
 
 
 log = logging.getLogger(__name__)
@@ -39,7 +42,8 @@ class VideoEncoderError(RuntimeError):
 
 
 def _ensure_ffmpeg() -> str:
-    exe = shutil.which("ffmpeg")
+    packaged = os.environ.get("GIGAAM_FFMPEG", "")
+    exe = packaged if packaged and Path(packaged).is_file() else shutil.which("ffmpeg")
     if exe is None:
         raise VideoEncoderError("ffmpeg не найден в PATH.")
     return exe
@@ -57,7 +61,7 @@ def _list_available_encoders() -> set:
         ffmpeg = _ensure_ffmpeg()
         res = subprocess.run(
             [ffmpeg, "-hide_banner", "-encoders"],
-            capture_output=True, text=True, timeout=5.0,
+            capture_output=True, text=True, timeout=5.0, **no_window_kwargs(),
         )
         names: set = set()
         for line in res.stdout.splitlines():
@@ -205,6 +209,7 @@ class VideoEncoder:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 bufsize=0,
+                **no_window_kwargs(),
             )
         except Exception as exc:
             raise VideoEncoderError(f"ffmpeg launch failed: {exc}") from exc

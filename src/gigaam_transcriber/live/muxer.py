@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import logging
 import shutil
+import os
 import subprocess
 from pathlib import Path
 from typing import Optional
+
+from gigaam_transcriber.core.proc import no_window_kwargs
 
 
 log = logging.getLogger(__name__)
@@ -52,7 +55,8 @@ def finalize_session(
         video_in.rename(out_path)
         return out_path
 
-    ffmpeg = shutil.which("ffmpeg")
+    packaged = os.environ.get("GIGAAM_FFMPEG", "")
+    ffmpeg = packaged if packaged and Path(packaged).is_file() else shutil.which("ffmpeg")
     if ffmpeg is None:
         raise MuxError("ffmpeg не найден в PATH.")
 
@@ -83,7 +87,7 @@ def finalize_session(
         str(out_path),
     ]
     log.info("ffmpeg mux: %s", " ".join(args))
-    res = subprocess.run(args, capture_output=True, text=True)
+    res = subprocess.run(args, capture_output=True, text=True, **no_window_kwargs())
     if res.returncode != 0:
         raise MuxError(
             f"ffmpeg mux failed (code={res.returncode}):\n{res.stderr}"

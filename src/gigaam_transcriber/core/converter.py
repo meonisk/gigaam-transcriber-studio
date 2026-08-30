@@ -10,8 +10,12 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import os
+import hashlib
 from pathlib import Path
 from typing import List, Optional, Tuple
+
+from gigaam_transcriber.core.proc import no_window_kwargs
 
 
 SUPPORTED_EXTENSIONS: set[str] = {
@@ -22,9 +26,22 @@ SUPPORTED_EXTENSIONS: set[str] = {
 }
 
 
+def converted_wav_name(input_path: Path) -> str:
+    """Stable ASCII-only intermediate name (ffmpeg Windows-safe)."""
+    identity = str(input_path.expanduser().resolve()).encode("utf-8")
+    return f"audio_{hashlib.sha1(identity).hexdigest()[:12]}.wav"
+
+
 def ffmpeg_available() -> bool:
     """Public so the CLI can pre-check before doing anything else."""
-    return shutil.which("ffmpeg") is not None
+    return _ffmpeg_executable() is not None
+
+
+def _ffmpeg_executable() -> Optional[str]:
+    packaged = os.environ.get("GIGAAM_FFMPEG", "")
+    if packaged and Path(packaged).is_file():
+        return packaged
+    return shutil.which("ffmpeg")
 
 
 def require_ffmpeg() -> None:
@@ -54,21 +71,31 @@ class AudioConverter:
         Skips conversion if the output file already exists.
         """
         output_dir.mkdir(parents=True, exist_ok=True)
-        out_file = output_dir / f"{input_path.stem}.wav"
+        out_file = output_dir / converted_wav_name(input_path)
         if out_file.exists():
             return out_file
 
         cmd = [
-            "ffmpeg", "-y",
+            _ffmpeg_executable() or "ffmpeg", "-y",
             "-i", str(input_path),
             "-vn",                          # drop video stream
             "-acodec", "pcm_s16le",         # 16-bit PCM
             "-ar", str(self.sample_rate),   # target sample rate
             "-ac", str(self.channels),      # mono
-            str(out_file),
+            out_file.name,
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, cwd=output_dir, **no_window_kwargs()
+        )
         if result.returncode != 0:
+            if (
+                "does not contain any stream" in result.stderr
+                or "matches no streams" in result.stderr
+            ):
+                raise RuntimeError(
+                    f"В файле {input_path.name} нет звуковой дорожки. "
+                    "Выберите видео со звуком или отдельный аудиофайл."
+                )
             raise RuntimeError(
                 f"ffmpeg conversion failed for {input_path.name}:\n{result.stderr}"
             )
@@ -88,14 +115,20 @@ class AudioConverter:
 
         pattern = str(segments_dir / f"{wav_path.stem}_%04d.wav")
         cmd = [
-            "ffmpeg", "-y",
+            _ffmpeg_executable() or "ffmpeg", "-y",
             "-i", str(wav_path),
             "-f", "segment",
             "-segment_time", str(seg_len),
             "-c", "copy",
             pattern,
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        # The output pattern is ASCII because converted WAV names are ASCII.
+        # Running from the destination also avoids passing a Unicode output
+        # directory to Windows ffmpeg builds with incomplete wide-path support.
+        cmd[-1] = Path(pattern).name
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, cwd=segments_dir, **no_window_kwargs()
+        )
         if result.returncode != 0:
             raise RuntimeError(
                 f"ffmpeg segmentation failed for {wav_path.name}:\n{result.stderr}"
