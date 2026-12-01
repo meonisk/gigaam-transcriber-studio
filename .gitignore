@@ -4,25 +4,35 @@
 venv/
 env/
 
-# Model weights & downloads (use HuggingFace cache or download_models.py)
+# Model weights & downloads
 models/
 models_temp/
+Модели/
 *.pt
 *.bin
 *.safetensors
 *.ckpt
 *.onnx
 
-# Runtime data & outputs
+# Runtime data, transcripts & outputs
 data/
 converted_audio/
 segments/
 output/
+transcripts/
+Временные файлы/
+Результаты/
 
-# Build / packaging
+# Build / packaging (Python & Rust/Tauri)
 build/
 dist/
 *.egg-info/
+tauri-app/node_modules/
+tauri-app/dist/
+tauri-app/release/
+tauri-app/portable/
+tauri-app/src-tauri/target/
+tauri-app/src-tauri/gen/
 
 # Python cache
 __pycache__/
