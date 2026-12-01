@@ -1,56 +1,38 @@
-# Virtual environments
-.venv/
-.build-venv/
-venv/
-env/
+# Dependencies & Build outputs
+node_modules/
+dist/
+build/
+release/
+portable/
+src-tauri/target/
+src-tauri/gen/
 
-# Model weights & downloads
+# Downloaded ONNX models & user transcripts
 models/
 models_temp/
+transcripts/
+data/
+output/
 Модели/
+Временные файлы/
+Результаты/
+*.onnx
+*.ckpt
 *.pt
 *.bin
 *.safetensors
-*.ckpt
-*.onnx
 
-# Runtime data, transcripts & outputs
-data/
-converted_audio/
-segments/
-output/
-transcripts/
-Временные файлы/
-Результаты/
-
-# Build / packaging (Python & Rust/Tauri)
-build/
-dist/
-*.egg-info/
-tauri-app/node_modules/
-tauri-app/dist/
-tauri-app/release/
-tauri-app/portable/
-tauri-app/src-tauri/target/
-tauri-app/src-tauri/gen/
-
-# Python cache
-__pycache__/
-*.pyc
-*.pyo
+# Legacy / local virtualenvs & caches
+.venv/
+.build-venv/
 .pytest_cache/
-
-# Logs / benchmark notes
-logs_*.txt
+.claude/
 *.log
 
-# Editor / OS
+# OS / Editor
 .DS_Store
 Thumbs.db
 *.swp
 *.swo
 .idea/
 .vscode/settings.json
-
-# Claude Code runtime
-.claude/
