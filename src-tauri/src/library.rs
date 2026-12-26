@@ -1,4 +1,5 @@
 use crate::export::{export_transcript, TranscriptSegment};
+use crate::storage;
 use anyhow::{anyhow, Result};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -27,7 +28,7 @@ pub struct BatchExportResult {
 }
 
 pub fn default_output_dir() -> PathBuf {
-    let dir = crate::asr::catalog::data_root().join("transcripts");
+    let dir = storage::data_root().join("transcripts");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -54,6 +55,35 @@ fn sanitize_filename(name: &str) -> String {
     }
 }
 
+impl SavedTranscript {
+    fn map_paths(&mut self, map: impl Fn(&str) -> String) {
+        for value in [&mut self.audio_path, &mut self.exported_dir]
+            .into_iter()
+            .flatten()
+        {
+            *value = map(value);
+        }
+    }
+
+    fn resolve_paths(&mut self) {
+        if let Some(root) = storage::portable_dir() {
+            self.map_paths(|path| storage::unpack_path(path, root));
+            // Older versions saved the absolute path of recordings they made.
+            if uuid::Uuid::parse_str(&self.id).is_ok() {
+                let relative = Path::new("transcripts/.library").join(format!("{}.wav", self.id));
+                if self
+                    .audio_path
+                    .as_deref()
+                    .is_some_and(|p| Path::new(p).ends_with(&relative))
+                    && root.join(&relative).is_file()
+                {
+                    self.audio_path = Some(root.join(relative).to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+}
+
 pub fn save_library_item(mut item: SavedTranscript) -> Result<SavedTranscript> {
     if item.id.contains("..") || item.id.contains('/') || item.id.contains('\\') {
         return Err(anyhow!("Invalid transcript id"));
@@ -64,8 +94,12 @@ pub fn save_library_item(mut item: SavedTranscript) -> Result<SavedTranscript> {
     }
     let path = library_dir().join(format!("{}.json", item.id));
     let tmp = library_dir().join(format!("{}.json.tmp", item.id));
+    if let Some(root) = storage::portable_dir() {
+        item.map_paths(|path| storage::pack_path(path, root));
+    }
     std::fs::write(&tmp, serde_json::to_string_pretty(&item)?)?;
     std::fs::rename(&tmp, &path)?;
+    item.resolve_paths();
     Ok(item)
 }
 
@@ -77,7 +111,8 @@ pub fn list_library_items() -> Vec<SavedTranscript> {
             let p = entry.path();
             if p.extension().and_then(|e| e.to_str()) == Some("json") {
                 if let Ok(raw) = std::fs::read_to_string(&p) {
-                    if let Ok(item) = serde_json::from_str::<SavedTranscript>(&raw) {
+                    if let Ok(mut item) = serde_json::from_str::<SavedTranscript>(&raw) {
+                        item.resolve_paths();
                         items.push(item);
                     }
                 }
@@ -86,6 +121,50 @@ pub fn list_library_items() -> Vec<SavedTranscript> {
     }
     items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     items
+}
+
+// On WebKitGTK the media element delegates URLs to GStreamer, which cannot
+// open Tauri's asset:// scheme. Only return media associated with this entry.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn editor_audio(id: String) -> Result<tauri::ipc::Response, String> {
+    use tokio::io::AsyncReadExt;
+    const LIMIT: u64 = 128 * 1024 * 1024;
+    let id = uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?;
+    let dir = library_dir();
+    let missing = || "Не найден звуковой файл записи".to_string();
+    let json = tokio::fs::read(dir.join(format!("{id}.json")))
+        .await
+        .map_err(|_| missing())?;
+    let mut entry: SavedTranscript = serde_json::from_slice(&json).map_err(|_| missing())?;
+    entry.resolve_paths();
+    let path = PathBuf::from(entry.audio_path.ok_or_else(missing)?);
+    let extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !matches!(
+        extension.as_str(),
+        "wav" | "flac" | "ogg" | "mp3" | "m4a" | "aac" | "mp4" | "mkv" | "webm"
+    ) {
+        return Err(missing());
+    }
+    let file = tokio::fs::File::open(&path).await.map_err(|_| missing())?;
+    let meta = file.metadata().await.map_err(|_| missing())?;
+    let too_large = "Для прослушивания файла больше 128 МБ откройте его во внешнем плеере";
+    if !meta.is_file() || meta.len() > LIMIT {
+        return Err(too_large.into());
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| missing())?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(too_large.into());
+    }
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 pub fn delete_library_item(id: &str) -> Result<()> {
@@ -97,7 +176,8 @@ pub fn delete_library_item(id: &str) -> Result<()> {
         // Only a UUID-named recording created in this library belongs to us.
         let recording = library_dir().join(format!("{}.wav", id));
         if uuid::Uuid::parse_str(id).is_ok() && recording.is_file() {
-            let item: SavedTranscript = serde_json::from_slice(&std::fs::read(&path)?)?;
+            let mut item: SavedTranscript = serde_json::from_slice(&std::fs::read(&path)?)?;
+            item.resolve_paths();
             if item.audio_path.as_deref().map(Path::new) == Some(recording.as_path()) {
                 std::fs::remove_file(recording)?;
             }

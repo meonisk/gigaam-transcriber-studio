@@ -104,6 +104,7 @@ export const api = {
   },
 
   fileUrl: (path: string) => convertFileSrc(path),
+  editorAudio: (id: string) => invoke<ArrayBuffer>("editor_audio", { id }),
 
   onDownloadProgress: (cb: (e: DownloadProgressEvent) => void): Promise<UnlistenFn> =>
     listen<DownloadProgressEvent>("model-download-progress", (ev) => cb(ev.payload)),

@@ -1618,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "gigaam-transcriber"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1631,6 +1631,7 @@ dependencies = [
  "ort",
  "parking_lot",
  "reqwest 0.12.28",
+ "rfd",
  "rustfft",
  "serde",
  "serde_json",

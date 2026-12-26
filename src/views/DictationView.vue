@@ -79,7 +79,7 @@ function changedOverlay() {
         </label>
         <label><input type="checkbox" v-model="prefs.sound"> Сигнал записи</label>
         <label v-if="rec.tray"><input type="checkbox" v-model="prefs.background" @change="rec.applyShortcut"> Сворачивать в трей при закрытии</label>
-        <label v-if="rec.tray"><input type="checkbox" :checked="rec.autostart" @change="setLaunch"> Запускать при входе</label>
+        <label v-if="rec.tray && !app.storage.portable"><input type="checkbox" :checked="rec.autostart" @change="setLaunch"> Запускать при входе</label>
       </div>
       <p v-if="rec.wayland">В некоторых окружениях Wayland индикатор перехватывает фокус. Если вставка не работает, скройте его.</p>
     </fieldset>

@@ -28,24 +28,8 @@ pub struct ModelSpec {
     pub total_size_mb: u64,
 }
 
-pub fn data_root() -> PathBuf {
-    #[cfg(windows)]
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(PathBuf::from))
-    {
-        if std::fs::create_dir_all(dir.join("models")).is_ok() {
-            return dir;
-        }
-    }
-    dirs::data_local_dir()
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("GigaAM-Transcriber")
-}
-
 pub fn models_root_dir() -> PathBuf {
-    data_root().join("models")
+    crate::storage::data_root().join("models")
 }
 
 pub fn model_dir(model_id: &str) -> PathBuf {

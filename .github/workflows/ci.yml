@@ -38,16 +38,48 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential file libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev patchelf libasound2-dev libxdo-dev libxtst-dev cmake ninja-build \
-            pkg-config libvulkan-dev glslc spirv-headers dpkg-dev
+            pkg-config libvulkan-dev glslc spirv-headers dpkg-dev xdotool wtype pulseaudio-utils \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good
       - run: npm ci
       - run: npm test
       - run: npm run build:${{ matrix.platform }}
       - run: cargo test --manifest-path src-tauri/Cargo.toml --release --lib --locked --features tauri/custom-protocol
+      - name: Check Windows installation and portable paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item 'release/*-setup.exe').FullName
+          $dest = Join-Path $env:RUNNER_TEMP 'Installed Studio'
+          $proc = Start-Process $setup -ArgumentList "/S /D=$dest" -Wait -WindowStyle Hidden -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Setup failed with exit code $($proc.ExitCode)" }
+          Expand-Archive -LiteralPath (Get-Item 'release/*-portable.zip').FullName -DestinationPath $env:RUNNER_TEMP
+          $portable = Join-Path $env:RUNNER_TEMP 'GigaAM-Portable'
+          foreach ($dir in $dest,$portable) {
+            foreach ($lib in 'DirectML.dll','onnxruntime_providers_cuda.dll','onnxruntime_providers_shared.dll') {
+              Get-Item -LiteralPath (Join-Path $dir $lib) -ErrorAction Stop
+            }
+            $out = Join-Path $env:RUNNER_TEMP 'storage.json'
+            $exe = Join-Path $dir 'gigaam-transcriber.exe'
+            $proc = Start-Process $exe -ArgumentList '--storage-info' -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $out
+            if ($proc.ExitCode -ne 0) { throw "Cannot start $exe" }
+            $info = Get-Content -Raw -LiteralPath $out | ConvertFrom-Json
+            $expected = if ($dir -eq $portable) { $dir } else { Join-Path $env:LOCALAPPDATA 'GigaAM-Transcriber' }
+            if ($info.dataDir -ne $expected -or $info.portable -ne ($dir -eq $portable)) { throw "Invalid profile in $dir" }
+          }
+      - name: Check Linux installation and portable paths
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends ./release/*.deb
+          tar -xzf release/*-portable.tar.gz -C "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/GigaAM-Portable"
+          "$root/gigaam-transcriber" --storage-info | jq -e --arg dir "$root" '.portable and .dataDir == $dir'
+          /usr/bin/gigaam-transcriber --storage-info | jq -e '.portable == false'
       - uses: actions/upload-artifact@v4
         with:
           name: gigaam-transcriber-${{ matrix.platform }}-x64
           if-no-files-found: error
           path: |
             release/*.deb
-            release/*.tar.gz
-            release/*.zip
+            release/*-portable.tar.gz
+            release/*-portable.zip
+            release/*-setup.exe

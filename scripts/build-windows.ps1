@@ -18,7 +18,47 @@ foreach ($file in $files) {
 }
 Copy-Item -LiteralPath 'LICENSE','README.md' -Destination $out -Force
 $version = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
-$archive = Join-Path $PWD "release/gigaam-transcriber_${version}_windows-x64.zip"
-# Use a fixed list so portable user data and model weights never enter release archives.
-Compress-Archive -LiteralPath (($files + @('LICENSE','README.md')) | ForEach-Object {Join-Path $out $_}) -DestinationPath $archive -Force
-Get-Item -LiteralPath $archive
+Copy-Item -LiteralPath 'scripts/portable.flag' -Destination $out -Force
+
+# Populate only from the package manifest. $out may already contain the user's data.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = Join-Path $PWD "release/gigaam-transcriber_${version}_windows-x64-portable.zip"
+$zipTemp = $archive + '.tmp-' + [Guid]::NewGuid().ToString('N')
+$zip = [IO.Compression.ZipFile]::Open($zipTemp, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($file in $files + @('LICENSE','README.md','portable.flag')) {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $out $file), "GigaAM-Portable/$file")
+    }
+    foreach ($dir in 'models','transcripts','profile') {
+        [void]$zip.CreateEntry("GigaAM-Portable/$dir/")
+    }
+} finally { $zip.Dispose() }
+Move-Item -LiteralPath $zipTemp -Destination $archive -Force
+
+# Use Tauri's standard per-user installer with the same DLLs as the ZIP.
+# portable.flag is intentionally absent from installer resources.
+$resources = @{}
+foreach ($file in @('DirectML.dll','onnxruntime_providers_cuda.dll','onnxruntime_providers_shared.dll','LICENSE','README.md')) {
+    $resources[(Join-Path $out $file)] = $file
+}
+$bundle = @{
+    bundle = @{
+        resources = $resources
+        windows = @{
+            nsis = @{
+                installMode = 'currentUser'
+                languages = @('English','Russian')
+            }
+        }
+    }
+}
+$build = (New-Item -ItemType Directory -Force 'build').FullName
+$config = Join-Path $build 'nsis-resources.json'
+[IO.File]::WriteAllText($config, ($bundle | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+npm.cmd run tauri bundle -- --ci --bundles nsis --config $config
+if ($LASTEXITCODE) { throw 'NSIS installer failed' }
+$setup = Join-Path $target "bundle\nsis\GigaAM Transcriber_${version}_x64-setup.exe"
+$installer = Join-Path $PWD "release/gigaam-transcriber_${version}_windows-x64-setup.exe"
+Copy-Item -LiteralPath $setup -Destination $installer -Force
+Get-Item -LiteralPath $archive,$installer

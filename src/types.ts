@@ -10,6 +10,7 @@ export interface GpuInfo {
 }
 
 export interface StorageInfo {
+  dataDir: string;
   modelsDir: string;
   portable: boolean;
   totalSizeMb: number;

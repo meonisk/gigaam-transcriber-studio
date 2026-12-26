@@ -50,7 +50,7 @@ const navItems = [
           </div>
           <div>
             <div class="brand-name">GigaAM</div>
-            <div class="brand-ver">Transcriber Studio</div>
+            <div class="brand-ver" :title="store.storage.dataDir">{{ store.storage.portable ? "Studio · Portable" : "Transcriber Studio" }}</div>
           </div>
         </div>
         <button

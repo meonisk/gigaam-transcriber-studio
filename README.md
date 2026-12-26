@@ -4,16 +4,51 @@
 
 ## Как начать
 
-**Windows.** Распакуйте весь ZIP в папку, где можно записывать файлы. Оставьте DLL рядом с `gigaam-transcriber.exe` и запустите его. Для интерфейса нужен WebView2.
+На [странице релизов](https://github.com/meonisk/gigaam-transcriber-studio/releases/latest) выберите один файл для своей системы.
 
-**Ubuntu 24.04 x86-64.** В папке с пакетом выполните
+| Система | Portable, без установки | С установкой |
+| --- | --- | --- |
+| Windows x64 | `windows-x64-portable.zip` | `windows-x64-setup.exe` |
+| Linux x86-64 | `linux-x86_64-portable.tar.gz` | `amd64.deb` для Ubuntu 24.04 |
+
+### Переносимая версия
+
+**Windows.** Распакуйте весь ZIP в доступное для записи место и запустите `GigaAM-Portable\gigaam-transcriber.exe`. Оставьте библиотеки DLL в этой папке. Для интерфейса нужен WebView2.
+
+**Linux.** Из каталога загрузок выполните
 
 ```bash
-sudo apt install ./gigaam-transcriber_2.1.0_amd64.deb
+tar -xzf gigaam-transcriber_2.1.1_linux-x86_64-portable.tar.gz
+./GigaAM-Portable/gigaam-transcriber
+```
+
+Запускайте файл в корне `GigaAM-Portable`. В подкаталоге `runtime` находятся программа, библиотеки GTK и WebKit, утилиты записи и вставки. Установка DEB, FUSE и права администратора для запуска не нужны. Сборка рассчитана на Ubuntu 24.04 x86-64 или совместимую настольную систему с glibc 2.39. Файловая система должна разрешать запуск программ и поддерживать символьные ссылки.
+
+Обе переносимые версии хранят свои данные в одной папке.
+
+| Внутри GigaAM-Portable | Что хранится |
+| --- | --- |
+| `portable.flag` | Признак переносимой версии. Оставьте этот файл в корне |
+| `models/` | Скачанные модели |
+| `transcripts/` | Экспорт по умолчанию, библиотека и сохранённые WAV в `.library` |
+| `profile/` | Профиль интерфейса, настройки, словарь и кэш |
+
+Чтобы перенести программу, завершите её через меню в трее и скопируйте всю папку, включая скрытые файлы. Ссылки на записи и экспорт внутри неё работают после переноса. Исходные аудиофайлы и папки экспорта, которые вы выбрали за её пределами, остаются по прежним путям. Автозапуск доступен только в установленной версии.
+
+### Установка
+
+**Windows.** Запустите `gigaam-transcriber_2.1.1_windows-x64-setup.exe`. Установщик добавит приложение в меню «Пуск». Для удаления используйте раздел установленных приложений Windows.
+
+**Ubuntu 24.04.** В папке с пакетом выполните
+
+```bash
+sudo apt install ./gigaam-transcriber_2.1.1_amd64.deb
 gigaam-transcriber
 ```
 
-Приложение также появится в меню. Вместо установки можно распаковать `tar.gz` и запустить `./gigaam-transcriber/gigaam-transcriber`. Сохраните обе библиотеки ONNX рядом с ним. Архиву нужны системные библиотеки совместимой Ubuntu, в том числе glibc 2.39, WebKitGTK 4.1, GTK 3, ALSA, Ayatana AppIndicator и Vulkan Loader. Для аудио установите `pulseaudio-utils`, для X11 — `xdotool`, для Wayland — `wtype`. Пакет DEB подтянет обязательные зависимости сам.
+Приложение появится в меню. Для вставки в Wayland может понадобиться `wtype`.
+
+### Первый запуск
 
 1. В «Модели и GPU» скачайте **GigaAM v4 E2E RNN-T** для русского языка или **Parakeet Ultra** для нескольких европейских языков. Для отделения речи от фонового шума скачайте **Silero VAD** в конце списка. Он включится при следующей записи.
 2. В «Диктовке» выберите микрофон. Сочетание по умолчанию в Windows и X11 — **Ctrl+Shift+Space**. Если оно занято, укажите другое и нажмите «Применить».
@@ -36,7 +71,7 @@ gigaam-transcriber
 | `gigaam-transcriber --start-hidden` | Запустить в фоне |
 | `gigaam-transcriber --no-tray` | Запустить без значка в трее |
 
-Команды передаются уже запущенному экземпляру. При включённом сворачивании в трей крестик закрывает главное окно. Для завершения программы выберите «Выход» в трее. Повторный запуск без параметров открывает главное окно.
+В Linux Portable вместо имени команды укажите полный путь к файлу `GigaAM-Portable/gigaam-transcriber`. Команды передаются уже запущенному экземпляру своего варианта. При включённом сворачивании в трей крестик закрывает главное окно. Для завершения программы выберите «Выход» в трее. Повторный запуск без параметров открывает главное окно.
 
 ## Live-запись и файлы
 
@@ -77,7 +112,9 @@ gigaam-transcriber
 
 ## Где хранятся данные
 
-В Windows по умолчанию папки `models` и `transcripts` находятся рядом с EXE. Если папку моделей создать нельзя, используется `%LOCALAPPDATA%\GigaAM-Transcriber`. В Linux корневая папка — `$XDG_DATA_HOME/GigaAM-Transcriber` или `~/.local/share/GigaAM-Transcriber`. Её можно найти через «Модели и GPU» → «Папка моделей». Для переноса весов скопируйте папку `models` целиком. Загрузчик сверяет длину и SHA-256 новых файлов с [каталогом](src-tauri/src/asr/catalog.json).
+В Portable откройте папку `GigaAM-Portable`. В установленной версии модели и тексты хранятся в `%LOCALAPPDATA%\GigaAM-Transcriber` на Windows и `$XDG_DATA_HOME/GigaAM-Transcriber` или `~/.local/share/GigaAM-Transcriber` на Linux. Фактическое расположение моделей можно открыть в «Модели и GPU» → «Папка моделей». Ключ запуска `--storage-info` выводит пути и режим в JSON.
+
+При переходе с 2.1.0 закройте приложение. Для переноса данных скопируйте папки `models` и `transcripts` в новую папку данных, сохранив уже имеющиеся файлы. В Windows 2.1.0 они обычно находились рядом с EXE, в Linux — в домашнем каталоге. У Portable отдельный профиль. Переносить его из установленной версии не требуется. Загрузчик сверяет длину и SHA-256 новых файлов с [каталогом](src-tauri/src/asr/catalog.json).
 
 Тексты Live и история диктовок хранятся в `transcripts/.library`. Звук сохраняется только по выбору пользователя. Историю диктовок можно отключить. В этом режиме диктовка не создаёт файлы истории и WAV, текст остаётся на экране Live до очистки или следующей записи. Удаление записи в библиотеке затрагивает связанный WAV записи. Исходные файлы и экспорт остаются на диске.
 
@@ -91,10 +128,11 @@ gigaam-transcriber
 sudo apt update
 sudo apt install build-essential file libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
   librsvg2-dev patchelf libasound2-dev libxdo-dev libxtst-dev cmake ninja-build pkg-config \
-  libvulkan-dev glslc spirv-headers dpkg-dev
+  libvulkan-dev glslc spirv-headers dpkg-dev xdotool wtype pulseaudio-utils \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 ```
 
-В корне репозитория выполните `npm ci`, затем `npm run build:windows` в Windows или `npm run build:linux` в Linux. Сборки появятся в `release/`. Для разработки используйте `npm run tauri dev`.
+В корне репозитория выполните `npm ci`, затем `npm run build:windows` в Windows или `npm run build:linux` в Linux. В `release/` появятся установщик и архив Portable. В Linux для сборки переносимого архива используется каталог AppDir, подготовленный Tauri. Для разработки используйте `npm run tauri dev`.
 
 ```bash
 npm test

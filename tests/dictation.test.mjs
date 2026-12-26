@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { correctTerms, stopOnRelease } from "../src/lib/dictation.ts";
+import { storeFolder, loadFolder } from "../src/lib/portable.ts";
+
+test("portable export folders follow the app while outside destinations stay fixed", () => {
+  assert.equal(loadFolder(storeFolder("/usb/Studio/export", "/usb/Studio"), "/new/Studio"), "/new/Studio/export");
+  assert.equal(loadFolder(storeFolder("E:\\App\\Сохранено", "e:\\app"), "D:\\New"), "D:\\New\\Сохранено");
+  assert.equal(storeFolder("/usb/Studio2", "/usb/Studio"), "/usb/Studio2");
+  assert.equal(loadFolder("./../outside", "/usb/Studio"), "");
+  assert.equal(loadFolder("./", "/new/Studio"), "/new/Studio");
+  assert.equal(storeFolder("/usb/Studio/export", ""), "/usb/Studio/export");
+});
 
 test("hybrid mode keeps taps active and finishes a hold", () => {
   assert.equal(stopOnRelease("auto", 120), false);

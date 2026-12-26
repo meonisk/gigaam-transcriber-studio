@@ -30,6 +30,7 @@ pub struct AppState {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageInfo {
+    pub data_dir: String,
     pub models_dir: String,
     pub portable: bool,
     pub total_size_mb: f64,
@@ -96,10 +97,7 @@ pub fn get_models() -> Vec<ModelSpec> {
 #[tauri::command]
 pub fn get_storage_info(state: State<AppState>) -> StorageInfo {
     let dir = catalog::models_root_dir();
-    let portable = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|p| dir.starts_with(p)))
-        .unwrap_or(false);
+    let portable = crate::storage::portable_dir().is_some();
     let total_bytes = models::dir_size_bytes(&dir);
     let guard = state.cached_engine.try_lock();
     let (loaded_model_id, loaded_provider) = match guard.as_deref().and_then(|v| v.as_ref()) {
@@ -107,6 +105,7 @@ pub fn get_storage_info(state: State<AppState>) -> StorageInfo {
         None => (None, None),
     };
     StorageInfo {
+        data_dir: crate::storage::data_root().to_string_lossy().into_owned(),
         models_dir: dir.to_string_lossy().to_string(),
         portable,
         total_size_mb: total_bytes as f64 / (1024.0 * 1024.0),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import {
   Search,
   Save,
@@ -40,9 +40,39 @@ function onKeyDown(e: KeyboardEvent) {
 onMounted(() => window.addEventListener("keydown", onKeyDown));
 onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
 
-const audioSrc = computed(() =>
-  store.editorAudioPath ? api.fileUrl(store.editorAudioPath) : null
-);
+const audioSrc = ref("");
+const audioError = ref("");
+watch(() => [store.editorAudioPath, store.editorId] as const, async ([path, id], _, onCleanup) => {
+  audioSrc.value = audioError.value = "";
+  playing.value = false;
+  currentTime.value = 0;
+  if (!path || !id) return;
+  const url = api.fileUrl(path);
+  if (!url.startsWith("asset://")) {
+    audioSrc.value = url;
+    return;
+  }
+  // GStreamer can play a local blob, but cannot resolve an asset:// URL.
+  let disposed = false;
+  let blobUrl = "";
+  onCleanup(() => {
+    disposed = true;
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+  });
+  try {
+    const bytes = await api.editorAudio(id);
+    if (disposed) return;
+    const types: Record<string, string> = {
+      wav: "audio/wav", mp3: "audio/mpeg", flac: "audio/flac", ogg: "audio/ogg",
+      m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mkv: "video/x-matroska",
+    };
+    const type = types[path.split(".").pop()!.toLowerCase()];
+    blobUrl = URL.createObjectURL(new Blob([bytes], { type }));
+    audioSrc.value = blobUrl;
+  } catch (e) {
+    if (!disposed) audioError.value = String(e);
+  }
+}, { immediate: true });
 
 const speakers = computed(() => {
   const set = new Set<string>();
@@ -221,8 +251,10 @@ function isActiveSeg(start: number, end: number) {
         @timeupdate="currentTime = ($event.target as HTMLAudioElement).currentTime"
         @play="playing = true"
         @pause="playing = false"
+        @error="audioError = 'Не удалось воспроизвести запись. Проверьте путь к файлу и поддержку формата.'"
       />
     </div>
+    <p v-if="audioError" class="subtitle">{{ audioError }}</p>
 
     <div class="card toolbar">
       <div class="search-box">

@@ -51,11 +51,15 @@ Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: GigaAM Transcriber Studio <noreply@users.noreply.github.com>
-Depends: $deps, libayatana-appindicator3-1, pulseaudio-utils, xdotool, xdg-utils
-Recommends: gstreamer1.0-plugins-good, wtype
+Depends: $deps, libayatana-appindicator3-1, pulseaudio-utils, xdotool, xdg-utils, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good
+Recommends: wtype
 Description: Offline speech transcription, live captions and keyboard dictation
 EOF
 dpkg-deb --build --root-owner-group -Zxz -z3 "$pkg" "release/${name}_${version}_amd64.deb"
-tar -C "$pkg/usr/lib" -czf "release/${name}_${version}_linux-x86_64.tar.gz" "$name" -C "$PWD" LICENSE README.md
 dpkg-deb --info "release/${name}_${version}_amd64.deb"
 "$lib/$name" --help
+
+# Use Tauri's GTK/WebKit runtime as an ordinary directory. No FUSE mount or
+# desktop registration is needed on the destination machine.
+NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 npm run tauri bundle -- --ci --bundles appimage
+bash scripts/package-linux-portable.sh "$target/release" "$version"

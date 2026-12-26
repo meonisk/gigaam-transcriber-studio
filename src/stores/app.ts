@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { ref, computed, watch } from "vue";
 import { api } from "../lib/tauri";
+import { storeFolder, loadFolder } from "../lib/portable";
 import type {
   ActiveTab,
   AudioDeviceInfo,
@@ -33,8 +34,9 @@ export const useAppStore = defineStore("app", () => {
   });
 
   const storage = ref<StorageInfo>({
+    dataDir: "",
     modelsDir: "",
-    portable: true,
+    portable: false,
     totalSizeMb: 0,
     loadedModelId: null,
     loadedProvider: null,
@@ -45,7 +47,7 @@ export const useAppStore = defineStore("app", () => {
   const exportFormats = ref<string[]>(
     JSON.parse(localStorage.getItem("gigaam-formats") || '["txt","srt"]')
   );
-  const outputDir = ref<string>(localStorage.getItem("gigaam-outdir") || "");
+  const outputDir = ref("");
 
   const models = ref<ModelSpec[]>([]);
   const selectedModelId = ref(localStorage.getItem("gigaam-model") || "gigaam-v4-e2e-rnnt");
@@ -135,7 +137,7 @@ export const useAppStore = defineStore("app", () => {
     const dir = await api.pickFolder();
     if (dir) {
       outputDir.value = dir;
-      localStorage.setItem("gigaam-outdir", dir);
+      localStorage.setItem("gigaam-outdir", storeFolder(dir, storage.value.portable ? storage.value.dataDir : ""));
       notify(`Папка сохранения: ${dir}`, "success");
     }
   }
@@ -161,6 +163,7 @@ export const useAppStore = defineStore("app", () => {
       refreshAudioDevices(),
     ]);
 
+    outputDir.value = loadFolder(localStorage.getItem("gigaam-outdir") || "", storage.value.portable ? storage.value.dataDir : "");
     if (!outputDir.value) {
       try {
         outputDir.value = await api.getDefaultOutputDir();

@@ -1,6 +1,6 @@
 [package]
 name = "gigaam-transcriber"
-version = "2.1.0"
+version = "2.1.1"
 description = "GigaAM Transcriber — Native Rust + Tauri v2 ASR studio with GPU acceleration"
 authors = ["Meonisk"]
 edition = "2021"
@@ -19,6 +19,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 tauri-plugin-dialog = "2"
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 tauri-plugin-fs = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }

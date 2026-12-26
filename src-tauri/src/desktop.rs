@@ -102,7 +102,7 @@ pub fn setup(app: &mut tauri::App) -> tauri::Result<()> {
 pub fn desktop_init(app: AppHandle) -> (Option<&'static str>, bool, bool, bool) {
     (
         action(&std::env::args().collect::<Vec<_>>()),
-        app.autolaunch().is_enabled().unwrap_or(false),
+        crate::storage::portable_dir().is_none() && app.autolaunch().is_enabled().unwrap_or(false),
         app.tray_by_id("studio").is_some(),
         wayland(),
     )
@@ -110,6 +110,9 @@ pub fn desktop_init(app: AppHandle) -> (Option<&'static str>, bool, bool, bool) 
 
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    if crate::storage::portable_dir().is_some() {
+        return Err("Автозапуск доступен в установленной версии".into());
+    }
     let manager = app.autolaunch();
     if enabled {
         manager.enable()
