@@ -5,26 +5,49 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  check:
-    runs-on: windows-latest
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+          - os: windows-latest
+            platform: windows
+    runs-on: ${{ matrix.os }}
+    env:
+      TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install frontend dependencies & build
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
         run: |
-          npm ci
-          npm run build
-
-      - name: Cargo check
-        run: cargo check --manifest-path src-tauri/Cargo.toml
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential file libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libasound2-dev libxdo-dev libxtst-dev cmake ninja-build \
+            pkg-config libvulkan-dev glslc spirv-headers dpkg-dev
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:${{ matrix.platform }}
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --release --lib --locked --features tauri/custom-protocol
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gigaam-transcriber-${{ matrix.platform }}-x64
+          if-no-files-found: error
+          path: |
+            release/*.deb
+            release/*.tar.gz
+            release/*.zip

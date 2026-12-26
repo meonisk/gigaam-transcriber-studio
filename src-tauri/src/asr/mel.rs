@@ -4,8 +4,8 @@ use std::f32::consts::PI;
 use std::sync::{Arc, OnceLock};
 
 pub const SAMPLE_RATE: f32 = 16000.0;
-pub const N_FFT: usize = 400;
-pub const WIN_LENGTH: usize = 400;
+pub const N_FFT: usize = 320;
+pub const WIN_LENGTH: usize = 320;
 pub const HOP_LENGTH: usize = 160;
 pub const N_MELS: usize = 64;
 
@@ -33,18 +33,14 @@ fn cache() -> &'static MelCache {
     })
 }
 
-/// Compute Log-Mel spectrogram `[N_MELS, T]` matching GigaAM preprocessing (64 mel bins, 16kHz, hop 160, win 400).
+/// Compute Log-Mel spectrogram `[N_MELS, T]` matching GigaAM preprocessing (64 mel bins, 16kHz, hop 160, win 320, center=false).
 pub fn compute_log_mel(samples: &[f32]) -> Array2<f32> {
-    if samples.is_empty() {
+    if samples.len() < N_FFT {
         return Array2::zeros((N_MELS, 1));
     }
 
     let c = cache();
-    let pad = N_FFT / 2;
-    let mut padded = vec![0.0f32; samples.len() + 2 * pad];
-    padded[pad..pad + samples.len()].copy_from_slice(samples);
-
-    let num_frames = 1 + (padded.len().saturating_sub(N_FFT)) / HOP_LENGTH;
+    let num_frames = 1 + (samples.len() - N_FFT) / HOP_LENGTH;
     let n_freqs = N_FFT / 2 + 1;
 
     let mut buf = vec![Complex::new(0.0f32, 0.0f32); N_FFT];
@@ -54,7 +50,7 @@ pub fn compute_log_mel(samples: &[f32]) -> Array2<f32> {
     for frame_idx in 0..num_frames {
         let start = frame_idx * HOP_LENGTH;
         for i in 0..N_FFT {
-            let s = padded.get(start + i).copied().unwrap_or(0.0);
+            let s = samples[start + i];
             buf[i] = Complex::new(s * c.window[i], 0.0);
         }
         c.fft.process(&mut buf);
@@ -96,9 +92,7 @@ fn mel_filterbank(sr: f32, n_fft: usize, n_mels: usize, fmin: f32, fmax: f32) ->
         mel_points.push(mel_to_hz(m));
     }
 
-    let freqs: Vec<f32> = (0..n_freqs)
-        .map(|k| k as f32 * sr / n_fft as f32)
-        .collect();
+    let freqs: Vec<f32> = (0..n_freqs).map(|k| k as f32 * sr / n_fft as f32).collect();
 
     let mut fb = vec![0.0f32; n_mels * n_freqs];
     for m in 0..n_mels {
@@ -115,4 +109,11 @@ fn mel_filterbank(sr: f32, n_fft: usize, n_mels: usize, fmin: f32, fmax: f32) ->
         }
     }
     fb
+}
+
+#[test]
+fn uncentered_gigaam_frames() {
+    let mel = compute_log_mel(&[0.0; 16000]);
+    assert_eq!(mel.dim(), (64, 99));
+    assert!(mel.iter().all(|v| v.is_finite()));
 }

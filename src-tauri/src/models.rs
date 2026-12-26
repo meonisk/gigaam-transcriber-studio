@@ -2,6 +2,7 @@ use crate::asr::catalog::{find_model, model_dir};
 use anyhow::{anyhow, Context, Result};
 use futures_util::StreamExt;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
@@ -25,17 +26,25 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<String> {
         .with_context(|| format!("Failed to create model directory {:?}", dir))?;
 
     let client = reqwest::Client::builder()
-        .user_agent("GigaAM-Transcriber/2.0")
+        .user_agent(concat!("GigaAM-Transcriber/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
         .build()?;
 
-    let total_files = spec.files.len();
-    for (idx, file) in spec.files.iter().enumerate() {
+    let total: u64 = spec.files.iter().map(|f| f.bytes).sum();
+    let mut completed = 0;
+    for file in &spec.files {
         if !file.url.starts_with("https://") {
-            return Err(anyhow!("Refusing insecure download URL for {}", file.filename));
+            return Err(anyhow!(
+                "Refusing insecure download URL for {}",
+                file.filename
+            ));
         }
 
         let dest = dir.join(&file.filename);
+        if dest.metadata().is_ok_and(|m| m.len() == file.bytes) {
+            completed += file.bytes;
+            continue;
+        }
         let tmp = dir.join(format!("{}.part", file.filename));
 
         let resp = client
@@ -52,7 +61,8 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<String> {
             ));
         }
 
-        let total_bytes = resp.content_length().unwrap_or(file.size_mb * 1024 * 1024);
+        let total_bytes = file.bytes;
+        let mut hash = Sha256::new();
         let mut out = tokio::fs::File::create(&tmp).await?;
         let mut stream = resp.bytes_stream();
         let mut downloaded: u64 = 0;
@@ -61,17 +71,19 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<String> {
         let write_res: Result<()> = async {
             while let Some(chunk) = stream.next().await {
                 let chunk = chunk?;
+                if downloaded + chunk.len() as u64 > total_bytes {
+                    return Err(anyhow!(
+                        "Размер {} превышает указанный в каталоге",
+                        file.filename
+                    ));
+                }
+                hash.update(&chunk);
                 out.write_all(&chunk).await?;
                 downloaded += chunk.len() as u64;
 
                 if downloaded - last_emit >= 256 * 1024 || downloaded == total_bytes {
                     last_emit = downloaded;
-                    let file_pct = if total_bytes > 0 {
-                        (downloaded as f32 / total_bytes as f32).min(1.0)
-                    } else {
-                        0.0
-                    };
-                    let overall_pct = ((idx as f32 + file_pct) / total_files as f32) * 100.0;
+                    let overall_pct = ((completed + downloaded) as f32 / total as f32) * 100.0;
                     let _ = app.emit(
                         "model-download-progress",
                         DownloadProgressEvent {
@@ -86,6 +98,12 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<String> {
                 }
             }
             out.flush().await?;
+            if downloaded != total_bytes || file.sha256 != format!("{:x}", hash.finalize()) {
+                return Err(anyhow!(
+                    "Файл {} повреждён. Повторите загрузку.",
+                    file.filename
+                ));
+            }
             Ok(())
         }
         .await;
@@ -97,6 +115,7 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<String> {
         }
 
         tokio::fs::rename(&tmp, &dest).await?;
+        completed += downloaded;
     }
 
     let _ = app.emit(
@@ -118,8 +137,18 @@ pub fn delete_model(model_id: &str) -> Result<()> {
     // Strict allowlist check: never delete arbitrary filesystem paths
     let spec = find_model(model_id).ok_or_else(|| anyhow!("Unknown model id: {}", model_id))?;
     let dir = model_dir(&spec.id);
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
+    if dir.is_dir() {
+        for file in spec.files {
+            for name in [file.filename.clone(), format!("{}.part", file.filename)] {
+                let path = dir.join(name);
+                if path.is_file() {
+                    std::fs::remove_file(path)?;
+                }
+            }
+        }
+        if dir.read_dir()?.next().is_none() {
+            std::fs::remove_dir(dir)?;
+        }
     }
     Ok(())
 }

@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 static ORT_ENV: OnceLock<Environment> = OnceLock::new();
 
-fn get_ort_env() -> Result<&'static Environment> {
+pub(crate) fn get_ort_env() -> Result<&'static Environment> {
     if let Some(env) = ORT_ENV.get() {
         return Ok(env);
     }
@@ -52,7 +52,7 @@ impl GigaAmEngine {
         let blank_id = tokens
             .iter()
             .position(|t| t == "<blk>" || t == "<blank>" || t == "▁<blk>")
-            .unwrap_or_else(|| tokens.len().saturating_sub(1));
+            .unwrap_or(tokens.len());
 
         let (encoder_path, mode) = match spec.decoder.as_str() {
             "rnnt_advance" => (dir.join("encoder.int8.onnx"), "rnnt_advance"),
@@ -95,7 +95,7 @@ impl GigaAmEngine {
     }
 
     pub fn transcribe_chunk(&mut self, samples_16k: &[f32]) -> Result<String> {
-        if samples_16k.len() < 400 {
+        if samples_16k.len() < 320 {
             return Ok(String::new());
         }
 
@@ -202,7 +202,7 @@ impl GigaAmEngine {
         }
 
         // Handle either [1, D, T] or [1, T, D]
-        let (time_steps, enc_dim, transposed) = if shape[1] < shape[2] && shape[1] >= 256 {
+        let (time_steps, enc_dim, transposed) = if shape[1] == 768 {
             (shape[2], shape[1], true)
         } else {
             (shape[1], shape[2], false)
@@ -322,30 +322,35 @@ fn build_session(path: &Path, device_pref: &str) -> Result<(Session, String)> {
     let env = get_ort_env()?;
     let pref = device_pref.to_lowercase();
 
-    let try_providers: Vec<(&str, Vec<ExecutionProviderDispatch>)> = match pref.as_str() {
-        "cuda" => vec![
-            ("CUDA (GPU)", vec![ep::CUDA::default().build()]),
-            ("CPU", vec![ep::CPU::default().build()]),
-        ],
-        "directml" => vec![
-            ("DirectML (GPU)", vec![ep::DirectML::default().build()]),
-            ("CPU", vec![ep::CPU::default().build()]),
-        ],
-        "cpu" => vec![("CPU", vec![ep::CPU::default().build()])],
-        _ => vec![
-            ("DirectML (GPU)", vec![ep::DirectML::default().build()]),
-            ("CUDA (GPU)", vec![ep::CUDA::default().build()]),
-            ("CPU", vec![ep::CPU::default().build()]),
-        ],
-    };
+    let mut try_providers: Vec<(&str, Vec<ExecutionProviderDispatch>)> = Vec::new();
+    #[cfg(windows)]
+    if pref == "directml" || pref == "auto" {
+        try_providers.push((
+            "DirectML (GPU)",
+            vec![ep::DirectML::default().build().error_on_failure()],
+        ));
+    }
+    #[cfg(any(windows, target_os = "linux"))]
+    if pref == "cuda" || pref == "auto" {
+        try_providers.push((
+            "CUDA (GPU)",
+            vec![ep::CUDA::default().build().error_on_failure()],
+        ));
+    }
+    try_providers.push(("CPU", vec![ep::CPU::default().build()]));
 
     let mut last_err = None;
     for (label, eps) in try_providers {
         let res = (|| -> anyhow::Result<Session> {
-            let mut builder = Session::builder(&env).map_err(|e| anyhow!("{}", e))?;
+            let mut builder = Session::builder(env).map_err(|e| anyhow!("{}", e))?;
             builder = builder
                 .with_optimization_level(GraphOptimizationLevel::Level3)
                 .map_err(|e| anyhow!("{}", e))?;
+            if label.starts_with("DirectML") {
+                builder = builder
+                    .with_memory_pattern(false)
+                    .map_err(|e| anyhow!("{}", e))?;
+            }
             builder = builder
                 .with_execution_providers(eps)
                 .map_err(|e| anyhow!("{}", e))?;

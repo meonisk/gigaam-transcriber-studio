@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { api } from "../lib/tauri";
 import type {
   ActiveTab,
@@ -29,7 +29,7 @@ export const useAppStore = defineStore("app", () => {
     utilizationPct: 0,
     temperatureC: 0,
     driverVersion: "",
-    providers: ["auto", "directml", "cuda", "cpu"],
+    providers: ["auto", "cpu"],
   });
 
   const storage = ref<StorageInfo>({
@@ -48,23 +48,15 @@ export const useAppStore = defineStore("app", () => {
   const outputDir = ref<string>(localStorage.getItem("gigaam-outdir") || "");
 
   const models = ref<ModelSpec[]>([]);
-  const selectedModelId = ref<string>("gigaam-v4-e2e-rnnt");
-  const selectedDevice = ref<string>("auto");
+  const selectedModelId = ref(localStorage.getItem("gigaam-model") || "gigaam-v4-e2e-rnnt");
+  const selectedDevice = ref(localStorage.getItem("gigaam-device") || "auto");
+  const language = ref(localStorage.getItem("gigaam-language") || "");
+  const translate = ref(localStorage.getItem("gigaam-translate") === "true");
   const downloadProgress = ref<Record<string, { percent: number; filename: string }>>({});
 
   const jobs = ref<TranscribeJob[]>([]);
   const library = ref<SavedTranscript[]>([]);
   const audioDevices = ref<AudioDeviceInfo[]>([]);
-  const selectedAudioDevice = ref<string>("");
-
-  // Live state
-  const liveActive = ref(false);
-  const liveRms = ref(0);
-  const liveSpeaking = ref(false);
-  const liveElapsed = ref(0);
-  const liveSegments = ref<TranscriptSegment[]>([]);
-  const liveError = ref<string | null>(null);
-
   // Editor state with explicit save tracking
   const editorId = ref<string | null>(null);
   const editorTitle = ref<string>("Новый транскрипт");
@@ -82,6 +74,25 @@ export const useAppStore = defineStore("app", () => {
 
   const asrModels = computed(() => models.value.filter((m) => m.decoder !== "vad"));
   const activeModel = computed(() => models.value.find((m) => m.id === selectedModelId.value));
+  const canTranslate = computed(() => ["canary-1b-v2", "whisper-large-v3", "whisper-small", "whisper-tiny"].includes(selectedModelId.value));
+  const languageHint = computed(() => ["Whisper", "Canary", "Qwen"].includes(activeModel.value?.family || ""));
+  const recognition = computed(() => ({
+    language: languageHint.value && activeModel.value?.languages.includes(language.value)
+      ? language.value : activeModel.value?.family === "Canary" ? "ru" : "",
+    translate: canTranslate.value && translate.value,
+  }));
+  const devices = computed(() => gpu.value.providers.filter(d =>
+    d === "auto" || d === "cpu" || (activeModel.value?.decoder === "gguf" ? d === "vulkan" : d !== "vulkan")
+  ));
+  watch(selectedModelId, id => {
+    localStorage.setItem("gigaam-model", id);
+    if (!devices.value.includes(selectedDevice.value)) selectedDevice.value = "auto";
+    if (!activeModel.value?.languages.includes(language.value)) language.value = "";
+    translate.value = false;
+  });
+  watch(selectedDevice, value => localStorage.setItem("gigaam-device", value));
+  watch(language, value => localStorage.setItem("gigaam-language", value));
+  watch(translate, value => localStorage.setItem("gigaam-translate", String(value)));
   const pendingCount = computed(
     () => jobs.value.filter((j) => j.status === "queued" || j.status === "running").length
   );
@@ -159,10 +170,11 @@ export const useAppStore = defineStore("app", () => {
     }
 
     const downloadedAsr = asrModels.value.find((m) => m.downloaded);
-    if (downloadedAsr) {
+    if (downloadedAsr && !activeModel.value?.downloaded) {
       selectedModelId.value = downloadedAsr.id;
     }
 
+    if (!devices.value.includes(selectedDevice.value)) selectedDevice.value = "auto";
     await api.onDownloadProgress((ev) => {
       if (ev.done) {
         delete downloadProgress.value[ev.modelId];
@@ -193,22 +205,6 @@ export const useAppStore = defineStore("app", () => {
       if (job) {
         job.segments.push(ev.segment);
       }
-    });
-
-    await api.onLiveLevel((ev) => {
-      liveRms.value = ev.rms;
-      liveSpeaking.value = ev.speaking;
-      liveElapsed.value = ev.elapsedSec;
-    });
-
-    await api.onLiveSegment((seg) => {
-      liveSegments.value.push(seg);
-    });
-
-    await api.onLiveError((msg) => {
-      liveError.value = msg;
-      liveActive.value = false;
-      notify(msg, "error");
     });
 
     setInterval(refreshGpu, 2500);
@@ -247,7 +243,7 @@ export const useAppStore = defineStore("app", () => {
   }
 
   async function unloadModel() {
-    await api.unloadModel();
+    try { await api.unloadModel(); } catch (e) { notify(String(e), "error"); return; }
     await refreshStorage();
     notify("Модель выгружена из памяти (VRAM/RAM освобождена)", "info");
   }
@@ -273,9 +269,6 @@ export const useAppStore = defineStore("app", () => {
   async function refreshAudioDevices() {
     try {
       audioDevices.value = await api.getAudioDevices();
-      if (!selectedAudioDevice.value && audioDevices.value.length > 0) {
-        selectedAudioDevice.value = audioDevices.value[0].id;
-      }
     } catch {
       // ignore
     }
@@ -358,6 +351,7 @@ export const useAppStore = defineStore("app", () => {
           filePath: job.filePath,
           modelId: job.modelId,
           device: job.device,
+          recognition: recognition.value,
         });
         job.status = res.cancelled ? "cancelled" : "done";
         job.stage = res.cancelled ? "Остановлено пользователем" : "Готово";
@@ -409,7 +403,7 @@ export const useAppStore = defineStore("app", () => {
   async function copyTranscript(segments: TranscriptSegment[]) {
     const text = segments.map((s) => s.text.trim()).filter(Boolean).join("\n");
     if (!text) return;
-    await navigator.clipboard.writeText(text);
+    await api.deliver(text);
     notify("Текст скопирован в буфер обмена", "success");
   }
 
@@ -506,13 +500,12 @@ export const useAppStore = defineStore("app", () => {
     jobs,
     library,
     audioDevices,
-    selectedAudioDevice,
-    liveActive,
-    liveRms,
-    liveSpeaking,
-    liveElapsed,
-    liveSegments,
-    liveError,
+    language,
+    translate,
+    devices,
+    languageHint,
+    canTranslate,
+    recognition,
     editorId,
     editorTitle,
     editorAudioPath,

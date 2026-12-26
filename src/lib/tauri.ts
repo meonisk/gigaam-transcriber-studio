@@ -6,7 +6,10 @@ import type {
   BatchExportResult,
   DownloadProgressEvent,
   GpuInfo,
-  LiveLevelEvent,
+  Finished,
+  LiveRequest,
+  LiveUpdate,
+  Recognition,
   ModelSpec,
   SavedTranscript,
   StorageInfo,
@@ -25,6 +28,7 @@ export const api = {
   openModelsDir: () => invoke<void>("open_models_dir"),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   downloadModel: (modelId: string) => invoke<string>("download_model", { modelId }),
+  cancelDownload: (modelId: string) => invoke<void>("cancel_download", { modelId }),
   deleteModel: (modelId: string) => invoke<void>("delete_model", { modelId }),
   getAudioDevices: () => invoke<AudioDeviceInfo[]>("get_audio_devices"),
   transcribeFile: (req: {
@@ -32,13 +36,23 @@ export const api = {
     filePath: string;
     modelId: string;
     device: string;
+    recognition: Recognition;
     targetSec?: number;
     maxSec?: number;
   }) => invoke<TranscribeResult>("transcribe_file", { req }),
   cancelTranscribe: () => invoke<void>("cancel_transcribe"),
-  startLive: (deviceId: string, modelId: string, device: string) =>
-    invoke<void>("start_live", { deviceId, modelId, device }),
-  stopLive: () => invoke<void>("stop_live"),
+  startLive: (id: string, req: LiveRequest) => invoke<void>("start_live", { id, req }),
+  controlLive: (id: string, action: string) => invoke<void>("control_live", { id, action }),
+  desktopInit: () => invoke<[string | null, boolean, boolean, boolean]>("desktop_init"),
+  showMain: () => invoke<void>("show_main"),
+  discardRecording: (id: string) => invoke<void>("discard_recording", { id }),
+  setShortcut: (shortcut: string, background: boolean) => invoke<void>("set_shortcut", { shortcut, background }),
+  setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
+  recordingStatus: (active: boolean, dictation: boolean, overlay: string) =>
+    invoke<void>("recording_status", { active, dictation, overlay }),
+  deliver: (text: string, paste = false, restore = false) => invoke<void>("deliver_text", { text, paste, restore }),
+  format: (text: string, port: number, model: string, prompt: string) =>
+    invoke<string>("format_dictation", { text, port, model, prompt }),
   saveExport: (segments: TranscriptSegment[], format: string, outputPath: string) =>
     invoke<void>("save_export", { segments, format, outputPath }),
   exportMulti: (
@@ -100,12 +114,8 @@ export const api = {
   onTranscribeSegment: (cb: (e: TranscribeSegmentEvent) => void): Promise<UnlistenFn> =>
     listen<TranscribeSegmentEvent>("transcribe-segment", (ev) => cb(ev.payload)),
 
-  onLiveLevel: (cb: (e: LiveLevelEvent) => void): Promise<UnlistenFn> =>
-    listen<LiveLevelEvent>("live-level", (ev) => cb(ev.payload)),
-
-  onLiveSegment: (cb: (e: TranscriptSegment) => void): Promise<UnlistenFn> =>
-    listen<TranscriptSegment>("live-segment", (ev) => cb(ev.payload)),
-
-  onLiveError: (cb: (msg: string) => void): Promise<UnlistenFn> =>
-    listen<string>("live-error", (ev) => cb(ev.payload)),
+  onUpdate: (cb: (ev: [string, LiveUpdate]) => void) =>
+    listen<[string, LiveUpdate]>("live-update", (ev) => cb(ev.payload)),
+  onFinished: (cb: (ev: Finished) => void) => listen<Finished>("live-finished", (ev) => cb(ev.payload)),
+  onAction: (cb: (action: string) => void) => listen<string>("dictation-action", (ev) => cb(ev.payload)),
 };

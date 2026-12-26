@@ -1,416 +1,180 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import {
-  Cpu,
-  Download,
-  Trash2,
-  CheckCircle2,
-  Thermometer,
-  HardDrive,
-  Zap,
-  FolderOpen,
-  PowerOff,
-  ShieldCheck,
-} from "lucide-vue-next";
+import { computed, ref } from "vue";
+import { Check, Download, FolderOpen, Trash2, Search, Cpu, HardDrive, Languages } from "lucide-vue-next";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { useAppStore } from "../stores/app";
+import { useRecordingStore } from "../stores/recording";
 import { api } from "../lib/tauri";
+import type { ModelSpec } from "../types";
 
 const store = useAppStore();
-const errorMsg = ref<string | null>(null);
-
-async function download(modelId: string) {
-  errorMsg.value = null;
+const recording = useRecordingStore();
+const query = ref("");
+const installed = ref(false);
+const error = ref("");
+const names = new Intl.DisplayNames("ru", { type: "language" });
+const titles = ["GigaAM", "Другие модели", "Определение речи"];
+const group = (m: ModelSpec) => m.family === "GigaAM" ? 0 : m.decoder === "vad" ? 2 : 1;
+const languageNames = (m: ModelSpec) => m.languages.map(code => names.of(code) || code).join(", ");
+const sections = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  const matches = store.models.filter(m => (!installed.value || m.downloaded) &&
+    (!q || [m.name, ...m.languages, languageNames(m), m.badge, m.description].join(" ").toLowerCase().includes(q)));
+  return titles.map((title, index) => ({ title, items: matches.filter(m => group(m) === index) }))
+    .filter(s => s.items.length);
+});
+function size(mb: number) {
+  return mb >= 1024 ? (mb / 1024).toFixed(1) + " ГБ" : Math.round(mb) + " МБ";
+}
+function devices(m: ModelSpec) {
+  if (m.decoder === "vad") return "CPU";
+  if (m.decoder === "gguf") return store.gpu.providers.includes("vulkan") ? "Vulkan · CPU" : "CPU";
+  return store.gpu.providers.includes("directml") ? "DirectML · CUDA · CPU" : "CUDA · CPU";
+}
+async function download(m: ModelSpec) {
+  error.value = "";
+  store.downloadProgress[m.id] = { percent: 0, filename: m.files[0].filename };
   try {
-    await api.downloadModel(modelId);
+    await api.downloadModel(m.id);
+    await store.refreshModels();
+    if (m.decoder !== "vad" && !store.activeModel?.downloaded && !recording.busy) store.selectedModelId = m.id;
+    await store.refreshStorage();
+  } catch (e) {
+    if (String(e) === "cancelled") {
+      store.notify("Загрузка отменена");
+      return;
+    }
+    error.value = String(e);
+    store.notify(String(e), "error");
+  } finally { delete store.downloadProgress[m.id]; }
+}
+async function remove(m: ModelSpec) {
+  if (!await ask("Удалить файлы модели «" + m.name + "» с диска?", { kind: "warning" })) return;
+  error.value = "";
+  try {
+    await api.deleteModel(m.id);
     await store.refreshModels();
     await store.refreshStorage();
-  } catch (e: unknown) {
-    errorMsg.value = String(e);
-    store.notify(String(e), "error");
-  }
-}
-
-async function remove(modelId: string) {
-  errorMsg.value = null;
-  try {
-    await api.deleteModel(modelId);
-    await store.refreshModels();
-    await store.refreshStorage();
-    store.notify("Модель удалена с диска", "info");
-  } catch (e: unknown) {
-    errorMsg.value = String(e);
-    store.notify(String(e), "error");
-  }
-}
-
-function vramPercent() {
-  if (!store.gpu.vramTotalMb) return 0;
-  return Math.round((store.gpu.vramUsedMb / store.gpu.vramTotalMb) * 100);
+    if (m.id === store.selectedModelId) {
+      store.selectedModelId = store.asrModels.find(model => model.downloaded)?.id || store.asrModels[0].id;
+    }
+  } catch (e) { error.value = String(e); }
 }
 </script>
 
 <template>
-  <div class="page">
-    <header class="page-head">
-      <div>
-        <h1>Модели, память и GPU</h1>
-        <p class="subtitle">
-          Локальные ONNX-модели GigaAM v4 / v3, управление диском, VRAM и безопасностью
-        </p>
+  <div class="catalog">
+    <header>
+      <h1>Модели и GPU</h1>
+      <div class="row">
+        <button class="btn btn-sm" @click="store.openModelsDir" :title="store.storage.modelsDir">
+          <FolderOpen :size="15" /> Папка моделей
+        </button>
+        <button v-if="store.storage.loadedModelId" class="btn btn-sm" :disabled="recording.busy" @click="store.unloadModel">
+          Выгрузить из памяти
+        </button>
       </div>
     </header>
-
-    <div class="top-grid">
-      <section class="card gpu-card">
-        <div class="gpu-top">
-          <div class="gpu-title">
-            <div class="gpu-icon">
-              <Cpu :size="22" />
-            </div>
-            <div>
-              <div class="gpu-name">{{ store.gpu.name }}</div>
-              <div class="gpu-sub">
-                <span v-if="store.gpu.available">
-                  Драйвер {{ store.gpu.driverVersion }} · ONNX Runtime DirectML / CUDA
-                </span>
-                <span v-else>Дискретная NVIDIA GPU не обнаружена — используется CPU</span>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="store.gpu.available" class="gpu-metrics">
-            <div class="metric">
-              <Zap :size="14" />
-              <span><strong>{{ store.gpu.utilizationPct }}%</strong></span>
-            </div>
-            <div class="metric">
-              <Thermometer :size="14" />
-              <span><strong>{{ store.gpu.temperatureC }}°C</strong></span>
-            </div>
-            <div class="metric">
-              <HardDrive :size="14" />
-              <span>
-                <strong>{{ store.gpu.vramUsedMb }} / {{ store.gpu.vramTotalMb }} МБ</strong>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="store.gpu.available" class="vram-bar-wrap">
-          <div class="progress-bar">
-            <div class="progress-fill" :style="{ width: `${vramPercent()}%` }" />
-          </div>
-          <span class="vram-pct">{{ vramPercent() }}% VRAM</span>
-        </div>
-      </section>
-
-      <section class="card storage-card">
-        <div class="storage-head">
-          <div class="storage-title">
-            <ShieldCheck :size="18" class="ok-ic" />
-            <span>Хранилище и приватность</span>
-          </div>
-          <span class="badge badge-green">
-            {{ store.storage.portable ? "Portable" : "AppData" }}
-          </span>
-        </div>
-
-        <div class="storage-path" :title="store.storage.modelsDir">
-          {{ store.storage.modelsDir || "—" }}
-        </div>
-
-        <div class="storage-stats">
-          <span>На диске: <strong>{{ store.storage.totalSizeMb.toFixed(0) }} МБ</strong></span>
-          <span>Временные файлы: <strong>0 МБ (только RAM)</strong></span>
-        </div>
-
-        <div class="storage-actions">
-          <button class="btn btn-sm" @click="store.openModelsDir()">
-            <FolderOpen :size="14" /> Открыть папку
-          </button>
-          <button
-            v-if="store.storage.loadedModelId"
-            class="btn btn-sm btn-danger"
-            @click="store.unloadModel()"
-          >
-            <PowerOff :size="14" /> Освободить VRAM/RAM
-          </button>
-        </div>
-      </section>
+    <div class="row hardware">
+      <Cpu :size="16" /> {{ store.gpu.available ? store.gpu.name : "Автовыбор ускорения" }}
+      <template v-if="store.gpu.available">
+        <span>{{ store.gpu.vramUsedMb }} / {{ store.gpu.vramTotalMb }} МБ VRAM · {{ store.gpu.utilizationPct }}% · {{ store.gpu.temperatureC }} °C</span>
+      </template>
+      <span class="space"><HardDrive :size="14" /> {{ size(store.storage.totalSizeMb) }} на диске</span>
     </div>
-
-    <div v-if="errorMsg" class="err-box">{{ errorMsg }}</div>
-
-    <div class="models-grid">
-      <div
-        v-for="m in store.models"
-        :key="m.id"
-        class="card model-card"
-        :class="{ selected: store.selectedModelId === m.id }"
-      >
-        <div class="model-head">
-          <div>
-            <div class="model-name">{{ m.name }}</div>
-            <div class="model-tags">
-              <span class="badge badge-accent">{{ m.badge }}</span>
-              <span class="badge">{{ m.languages.join(" / ") }}</span>
-              <span v-if="m.punctuation" class="badge badge-green">Пунктуация</span>
-              <span v-if="m.streaming" class="badge badge-amber">Streaming</span>
+    <section class="guide">
+      <strong>Как выбрать модель</strong>
+      <p>Для русской диктовки начните с GigaAM v4. Если текст отстаёт, попробуйте GigaAM v3 E2E CTC. Для нескольких европейских языков подойдёт Parakeet Ultra. Для перевода на английский выберите Canary или Whisper Large v3.</p>
+      <p>В списке указан размер загрузки. На время работы нужна дополнительная память. Фактическое устройство появится при распознавании.</p>
+    </section>
+    <div class="row filters">
+      <label class="search"><Search :size="16" /><input v-model="query" type="search" placeholder="Поиск по модели или языку" aria-label="Поиск по модели или языку" /></label>
+      <label><input type="checkbox" v-model="installed"> Только скачанные</label>
+    </div>
+    <p role="alert" v-if="error" class="error">{{ error }}</p>
+    <section v-for="section in sections" :key="section.title">
+      <h2>{{ section.title }} <span>{{ section.items.length }}</span></h2>
+      <div class="list">
+        <article v-for="m in section.items" :key="m.id" :class="{ active: m.downloaded && store.selectedModelId === m.id }">
+          <div class="info">
+            <div class="row name">
+              <strong>{{ m.name }}</strong>
+              <span class="hint">{{ m.badge }}</span>
+            </div>
+            <p>{{ m.description }}</p>
+            <div class="row meta">
+              <span>{{ devices(m) }}</span>
+              <span>{{ m.decoder === "gguf" ? "GGUF Q8" : "ONNX" }}</span>
+              <details v-if="m.languages.length > 2">
+                <summary :title="languageNames(m)"><Languages :size="13" /> {{ m.languages.length }} яз. · вкл. русский</summary>
+                <p>{{ languageNames(m) }}</p>
+              </details>
+              <span v-else-if="m.languages.length">{{ m.languages.join(" / ").toUpperCase() }}</span>
+            </div>
+            <div v-if="store.downloadProgress[m.id]" class="progress-bar">
+              <div class="progress-fill" :style="{ width: store.downloadProgress[m.id].percent + '%' }"></div>
             </div>
           </div>
-          <span v-if="m.downloaded" class="dl-ok" title="Скачана локально">
-            <CheckCircle2 :size="18" />
-          </span>
-        </div>
-
-        <p class="model-desc">{{ m.description }}</p>
-
-        <div class="model-meta">
-          <span>Размер: ~{{ m.totalSizeMb }} МБ</span>
-          <span>VRAM: ~{{ m.vramGb }} ГБ</span>
-          <span>Декодер: {{ m.decoder.toUpperCase() }}</span>
-        </div>
-
-        <div v-if="store.downloadProgress[m.id]" class="dl-prog">
-          <div class="progress-bar">
-            <div
-              class="progress-fill"
-              :style="{ width: `${store.downloadProgress[m.id].percent}%` }"
-            />
-          </div>
-          <div class="dl-caption">
-            <span>{{ store.downloadProgress[m.id].filename }}</span>
-            <span>{{ Math.round(store.downloadProgress[m.id].percent) }}%</span>
-          </div>
-        </div>
-
-        <div class="model-actions">
-          <button
-            v-if="!m.downloaded"
-            class="btn btn-primary btn-sm"
-            :disabled="Boolean(store.downloadProgress[m.id])"
-            @click="download(m.id)"
-          >
-            <Download :size="14" />
-            {{ store.downloadProgress[m.id] ? "Скачивание..." : "Скачать ONNX" }}
-          </button>
-          <template v-else>
-            <button
-              v-if="m.decoder !== 'vad'"
-              class="btn btn-sm"
-              :class="store.selectedModelId === m.id ? 'btn-primary' : ''"
-              @click="store.selectedModelId = m.id"
-            >
-              {{ store.selectedModelId === m.id ? "Активна" : "Выбрать" }}
+          <div class="size">{{ size(m.totalSizeMb) }}</div>
+          <div class="row actions">
+            <button v-if="store.downloadProgress[m.id]" class="btn btn-sm" @click="api.cancelDownload(m.id)">
+              {{ Math.floor(store.downloadProgress[m.id].percent) }}% · Отмена
             </button>
-            <button class="btn btn-sm btn-danger" @click="remove(m.id)">
-              <Trash2 :size="14" /> Удалить
+            <button v-else-if="!m.downloaded" class="btn btn-sm" :class="{ 'btn-primary': m.id === store.selectedModelId }" @click="download(m)">
+              <Download :size="14" /> Скачать
             </button>
-          </template>
-        </div>
+            <template v-else>
+              <span class="selected" v-if="m.decoder === 'vad' || m.id === store.selectedModelId"><Check :size="15"/> {{ m.decoder === "vad" ? "Включён" : "Выбрана" }}</span>
+              <button v-else class="btn btn-sm" :disabled="recording.busy" @click="store.selectedModelId = m.id">Выбрать</button>
+              <button class="btn btn-sm btn-ghost remove" :aria-label="'Удалить ' + m.name" title="Удалить модель" :disabled="recording.busy" @click="remove(m)">
+                <Trash2 :size="15" />
+              </button>
+            </template>
+          </div>
+        </article>
       </div>
-    </div>
+    </section>
+    <p v-if="!sections.length">Моделей по этому запросу нет. Измените поиск или снимите фильтр.</p>
   </div>
 </template>
 
 <style scoped>
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-}
-.subtitle {
-  margin: 4px 0 0;
-  color: var(--text-1);
-  font-size: 13px;
-}
-.top-grid {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr;
-  gap: 14px;
-}
-@media (max-width: 980px) {
-  .top-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.gpu-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), var(--bg-1) 60%);
-}
-.gpu-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-.gpu-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.gpu-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--accent-soft);
-  color: #a5b4fc;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.gpu-name {
-  font-weight: 700;
-  font-size: 15.5px;
-}
-.gpu-sub {
-  font-size: 12px;
-  color: var(--text-1);
-}
-.gpu-metrics {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-.metric {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  color: var(--text-1);
-}
-.metric strong {
-  color: var(--text-0);
-}
-.vram-bar-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.vram-pct {
-  font-size: 12px;
-  color: var(--text-1);
-  min-width: 72px;
-  text-align: right;
-}
-.storage-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.storage-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.storage-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-}
-.ok-ic {
-  color: var(--green);
-}
-.storage-path {
-  font-family: ui-monospace, monospace;
-  font-size: 11.5px;
-  color: var(--text-2);
-  background: var(--bg-0);
-  padding: 6px 8px;
-  border-radius: 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.storage-stats {
-  display: flex;
-  gap: 14px;
-  font-size: 12.5px;
-  color: var(--text-1);
-  flex-wrap: wrap;
-}
-.storage-stats strong {
-  color: var(--text-0);
-}
-.storage-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.err-box {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--red-soft);
-  color: #fca5a5;
-  font-size: 12.5px;
-}
-.models-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 14px;
-}
-.model-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.model-card.selected {
-  border-color: var(--accent);
-}
-.model-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10px;
-}
-.model-name {
-  font-weight: 700;
-  font-size: 15px;
-}
-.model-tags {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 6px;
-}
-.dl-ok {
-  color: var(--green);
-}
-.model-desc {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-1);
-  flex: 1;
-}
-.model-meta {
-  display: flex;
-  gap: 12px;
-  font-size: 12px;
-  color: var(--text-2);
-}
-.dl-prog {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.dl-caption {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11.5px;
-  color: var(--text-2);
-}
-.model-actions {
-  display: flex;
-  gap: 8px;
+.catalog { display: flex; flex-direction: column; gap: 18px; padding-bottom: 32px; max-width: 1220px; }
+header, .row, .search, .selected, .space, summary { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+header, .filters { justify-content: space-between; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 23px; letter-spacing: -.025em; }
+h2 { font-size: 16px; margin-bottom: 10px; }
+h2 span { font-size: 12px; color: var(--text-1); margin-left: 5px; }
+p, .hardware, .size, .filters { font-size: 13px; color: var(--text-1); }
+.hardware { margin-top: -6px; }
+.hardware span { font-size: 12px; }
+.space { margin-left: auto; }
+.guide { padding: 3px 14px; border-left: 3px solid var(--accent); }
+.guide p { margin-top: 4px; max-width: 100ch; }
+.filters { gap: 20px; }
+.search { flex: 1; background: var(--bg-1); border-radius: var(--radius-sm); border: 1px solid var(--border-strong); padding: 7px 12px; }
+.search input { background: transparent; border: 0; flex: 1; color: var(--text-0); outline: 0; }
+.search:focus-within { border-color: var(--accent); }
+.list { border: 1px solid var(--border); background: var(--bg-1); border-radius: var(--radius); overflow: hidden; }
+article { display: grid; align-items: center; gap: 18px; grid-template-columns: minmax(0, 1fr) 74px 128px; padding: 15px 16px; }
+article + article { border-top: 1px solid var(--border); }
+article.active { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+.name { font-size: 14.5px; }
+.hint { color: var(--accent-text); font-size: 12px; font-weight: 500; }
+.info p { margin-top: 4px; }
+.meta { margin-top: 7px; color: var(--text-1); font-size: 11.5px; gap: 12px; }
+summary { cursor: pointer; gap: 5px; text-decoration: underline dotted; text-underline-offset: 3px; }
+summary:hover { color: var(--accent-text); }
+.size { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.actions { justify-content: flex-end; gap: 4px; }
+.selected { font-weight: 600; color: var(--green-text); font-size: 12.5px; gap: 4px; }
+.remove:hover, .error { color: var(--red-text); }
+.progress-bar { margin-top: 10px; }
+@media (max-width: 1080px) {
+  article { grid-template-columns: minmax(0, 1fr) 126px; gap: 6px 12px; }
+  .info { grid-row: span 2; }
+  .size { align-self: end; }
+  .actions { align-self: start; }
 }
 </style>

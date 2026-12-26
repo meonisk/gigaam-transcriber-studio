@@ -20,7 +20,11 @@ import {
 import { useAppStore, ALL_FORMATS } from "../stores/app";
 import { api } from "../lib/tauri";
 
+import ModelPicker from "../ModelPicker.vue";
+import { useRecordingStore } from "../stores/recording";
+
 const store = useAppStore();
+const recording = useRecordingStore();
 const dragging = ref(false);
 let unlistenDrag: (() => void) | null = null;
 
@@ -87,25 +91,15 @@ function speedLabel(rtf?: number) {
       <div>
         <h1>Транскрипция файлов</h1>
         <p class="subtitle">
-          Пакетная обработка на GPU · потоковое декодирование · автосохранение в выбранные форматы
+          Выберите записи и форматы для сохранения расшифровок.
         </p>
       </div>
       <div class="head-controls">
-        <select v-model="store.selectedModelId" class="select" :disabled="isRunning">
-          <option v-for="m in store.asrModels" :key="m.id" :value="m.id">
-            {{ m.name }} {{ m.downloaded ? "✓" : "(не скачана)" }}
-          </option>
-        </select>
-        <select v-model="store.selectedDevice" class="select" :disabled="isRunning">
-          <option value="auto">Auto (GPU → CPU)</option>
-          <option value="directml">DirectML (GPU)</option>
-          <option value="cuda">CUDA (NVIDIA)</option>
-          <option value="cpu">CPU</option>
-        </select>
+        <ModelPicker />
         <button
           v-if="!isRunning"
           class="btn btn-primary"
-          :disabled="!hasQueued"
+          :disabled="!hasQueued || !modelReady || recording.active"
           @click="store.runQueue()"
         >
           <Play :size="15" />

@@ -20,7 +20,8 @@ export interface StorageInfo {
 export interface ModelFile {
   filename: string;
   url: string;
-  sizeMb: number;
+  bytes: number;
+  sha256: string;
 }
 
 export interface ModelSpec {
@@ -30,14 +31,11 @@ export interface ModelSpec {
   decoder: string;
   languages: string[];
   punctuation: boolean;
-  streaming: boolean;
-  vramGb: number;
   totalSizeMb: number;
   badge: string;
   description: string;
   files: ModelFile[];
   downloaded: boolean;
-  localDir: string;
 }
 
 export interface DownloadProgressEvent {
@@ -129,11 +127,37 @@ export interface TranscribeJob {
   segments: TranscriptSegment[];
 }
 
-export interface LiveLevelEvent {
-  rms: number;
-  speaking: boolean;
-  elapsedSec: number;
+export interface Recognition {
+  language: string;
+  translate: boolean;
 }
+
+export interface LiveRequest {
+  modelId: string;
+  device: string;
+  deviceId: string;
+  recognition: Recognition;
+  silenceMs: number;
+  threshold: number;
+  drafts: boolean;
+  saveAudio: boolean;
+  dictation: boolean;
+}
+
+export type LiveUpdate =
+  | { type: "ready"; silero: boolean }
+  | { type: "provider"; name: string }
+  | { type: "level"; rms: number; speaking: boolean; elapsed: number }
+  | { type: "text"; segment: TranscriptSegment; draft: boolean };
+
+export interface LiveResult {
+  durationSec: number;
+  segments: TranscriptSegment[];
+  audioPath: string | null;
+  error: string | null;
+}
+
+export type Finished = [string, boolean, { Ok: LiveResult } | { Err: string }];
 
 export interface ToastItem {
   id: string;
@@ -141,4 +165,4 @@ export interface ToastItem {
   kind: "info" | "success" | "error";
 }
 
-export type ActiveTab = "transcribe" | "library" | "live" | "editor" | "models";
+export type ActiveTab = "transcribe" | "library" | "live" | "dictation" | "editor" | "models";

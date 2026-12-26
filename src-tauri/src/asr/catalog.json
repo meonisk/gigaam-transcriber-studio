@@ -1,0 +1,356 @@
+[
+  {
+    "id": "gigaam-v4-e2e-rnnt",
+    "name": "GigaAM v4 E2E RNN-T",
+    "family": "GigaAM",
+    "decoder": "rnnt_advance",
+    "languages": ["ru", "en"],
+    "badge": "Начните здесь",
+    "description": "Для русской речи с английскими словами. Расставляет знаки препинания и записывает числа цифрами. Подходит для диктовки и встреч.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "encoder.int8.onnx",
+        "url": "https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx/resolve/b325c09e4b92368930db3f7ae9948fde45fa5572/rnnt_encoder.onnx",
+        "bytes": 240507216,
+        "sha256": "6c975ed5909e6ccb97263f163ee7f67386e2b6ff26f27682e131391a904ac5fe"
+      },
+      {
+        "filename": "advance.onnx",
+        "url": "https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx/resolve/b325c09e4b92368930db3f7ae9948fde45fa5572/rnnt_advance.onnx",
+        "bytes": 6371247,
+        "sha256": "f2662f86c17474ee5d382ee5e039fa88a119aff1ffdd49612494d64eae8950ec"
+      },
+      {
+        "filename": "tokens.txt",
+        "url": "https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx/resolve/b325c09e4b92368930db3f7ae9948fde45fa5572/gigaam_vocab.txt",
+        "bytes": 10995,
+        "sha256": "755106f2cb7fda211a5414717b31b7984e2965d3d14e610eef3c104cafc892ac"
+      }
+    ]
+  },
+  {
+    "id": "gigaam-v3-e2e-ctc",
+    "name": "GigaAM v3 E2E CTC · INT8",
+    "family": "GigaAM",
+    "decoder": "ctc",
+    "languages": ["ru"],
+    "badge": "Для Live",
+    "description": "Быстрые черновики на CPU, в том числе на ноутбуках. Начните с этой модели, если текст отстаёт от речи.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "model.int8.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_e2e_ctc.int8.onnx",
+        "bytes": 224893347,
+        "sha256": "2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e"
+      },
+      {
+        "filename": "tokens.txt",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_e2e_ctc_vocab.txt",
+        "bytes": 2007,
+        "sha256": "142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd"
+      }
+    ]
+  },
+  {
+    "id": "gigaam-v3-e2e-rnnt",
+    "name": "GigaAM v3 E2E RNN-T · INT8",
+    "family": "GigaAM",
+    "decoder": "rnnt",
+    "languages": ["ru"],
+    "badge": "Для интервью",
+    "description": "Попробуйте на длинных русских репликах. Сравните с CTC на фрагменте вашей записи.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "encoder.int8.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_e2e_rnnt_encoder.int8.onnx",
+        "bytes": 224570477,
+        "sha256": "4e0e076a6076cd110277e529b8ac8f32cd5297f7fbebad5341ae8ddb7d00817b"
+      },
+      {
+        "filename": "decoder.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_e2e_rnnt_decoder.int8.onnx",
+        "bytes": 1159170,
+        "sha256": "89014e134865615b91e037157e46e389b1271e6072460efc010ea08e61e23146"
+      },
+      {
+        "filename": "joiner.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_e2e_rnnt_joint.int8.onnx",
+        "bytes": 687791,
+        "sha256": "ade116563dbf66e503b0994efab6b5861412743e52bf31c39fc3fffa3783d5d1"
+      },
+      {
+        "filename": "tokens.txt",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_e2e_rnnt_vocab.txt",
+        "bytes": 13354,
+        "sha256": "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7"
+      }
+    ]
+  },
+  {
+    "id": "gigaam-v3-e2e-ctc-fp32",
+    "name": "GigaAM v3 E2E CTC · FP32",
+    "family": "GigaAM",
+    "decoder": "ctc",
+    "languages": ["ru"],
+    "badge": "Для GPU",
+    "description": "Полная точность весов. Требует больше памяти, чем INT8. Попробуйте, если на шумной записи CTC пропускает слова.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "model.int8.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_e2e_ctc.onnx",
+        "bytes": 885950079,
+        "sha256": "377701bd33568f4733feec2db5b2dc12544fd09a5a5dfa69ccf55d161f84027a"
+      },
+      {
+        "filename": "tokens.txt",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_e2e_ctc_vocab.txt",
+        "bytes": 2007,
+        "sha256": "142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd"
+      }
+    ]
+  },
+  {
+    "id": "gigaam-v3-rnnt",
+    "name": "GigaAM v3 RNN-T · INT8",
+    "family": "GigaAM",
+    "decoder": "rnnt",
+    "languages": ["ru"],
+    "badge": "Без пунктуации",
+    "description": "Для дословной расшифровки с последующей ручной правкой.",
+    "punctuation": false,
+    "files": [
+      {
+        "filename": "encoder.int8.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_rnnt_encoder.int8.onnx",
+        "bytes": 224570473,
+        "sha256": "fee39808a937beb46e870bb45c306e89e587f5b57db85c6c7627adcd30b767b8"
+      },
+      {
+        "filename": "decoder.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_rnnt_decoder.int8.onnx",
+        "bytes": 842048,
+        "sha256": "b9ad90cf00a5619d7fe23b054d307406d8ab37b4b1556857690a65c2aba36c30"
+      },
+      {
+        "filename": "joiner.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_rnnt_joint.int8.onnx",
+        "bytes": 366698,
+        "sha256": "343e49187edf9afce666b8e37e43b976a67861723d113bdc59e79ec5be796491"
+      },
+      {
+        "filename": "tokens.txt",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_vocab.txt",
+        "bytes": 198,
+        "sha256": "a9143c30844d3c0bee3e9e927e4084774eb1b9eeaafc473b2c4521e4911a7c07"
+      }
+    ]
+  },
+  {
+    "id": "gigaam-v3-ctc",
+    "name": "GigaAM v3 CTC · INT8",
+    "family": "GigaAM",
+    "decoder": "ctc",
+    "languages": ["ru"],
+    "badge": "Простой текст",
+    "description": "Для быстрой расшифровки, если регистр и знаки препинания вы добавите сами.",
+    "punctuation": false,
+    "files": [
+      {
+        "filename": "model.int8.onnx",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_ctc.int8.onnx",
+        "bytes": 224721181,
+        "sha256": "ceb61454e2e1a2dec5872cbac1de0fe0a4271d1148f6b26b5bda53ff30a12acd"
+      },
+      {
+        "filename": "tokens.txt",
+        "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/7f6d12bba540bd0b3bb1c198ad18d7e5b0f043c2/v3_vocab.txt",
+        "bytes": 198,
+        "sha256": "a9143c30844d3c0bee3e9e927e4084774eb1b9eeaafc473b2c4521e4911a7c07"
+      }
+    ]
+  },
+  {
+    "id": "parakeet-ultra",
+    "name": "Parakeet Ultra",
+    "family": "Parakeet",
+    "decoder": "gguf",
+    "languages": ["en", "de", "fr", "es", "it", "pt", "ru", "uk", "hr", "sl", "lv", "lt", "et", "fi", "sv", "da", "nl", "pl", "cs", "sk", "hu", "ro", "bg", "el", "mt"],
+    "badge": "Для нескольких языков",
+    "description": "Попробуйте для диктовки на русском и других европейских языках. Язык определяется автоматически.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "parakeet-ultra-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/a1539be1b849ea7463b88343e5277b373d0c4ea9/parakeet-ultra-Q8_0.gguf",
+        "bytes": 740363168,
+        "sha256": "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59"
+      }
+    ]
+  },
+  {
+    "id": "qwen3-asr-1.7b",
+    "name": "Qwen3-ASR 1.7B",
+    "family": "Qwen",
+    "decoder": "gguf",
+    "languages": ["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk"],
+    "badge": "Для сложных записей",
+    "description": "Для многоязычных записей, включая китайский и арабский. Самая крупная модель в списке. На CPU удобнее обрабатывать файлы.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "Qwen3-ASR-1.7B-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f/Qwen3-ASR-1.7B-Q8_0.gguf",
+        "bytes": 2185030624,
+        "sha256": "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7"
+      }
+    ]
+  },
+  {
+    "id": "parakeet-tdt-0.6b-v3",
+    "name": "Parakeet TDT 0.6B v3",
+    "family": "Parakeet",
+    "decoder": "gguf",
+    "languages": ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sv", "uk"],
+    "badge": "Для Live",
+    "description": "Быстрый вариант для европейских языков. Сравните с Ultra на вашей речи.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "parakeet-tdt-0.6b-v3-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/d8d8c32cb2017c57e5307767343e97870f8a7f53/parakeet-tdt-0.6b-v3-Q8_0.gguf",
+        "bytes": 739508576,
+        "sha256": "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7"
+      }
+    ]
+  },
+  {
+    "id": "canary-1b-v2",
+    "name": "Canary 1B v2",
+    "family": "Canary",
+    "decoder": "gguf",
+    "languages": ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk"],
+    "badge": "С переводом",
+    "description": "Для европейских языков. Укажите язык записи. Можно сразу переводить речь на английский.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "canary-1b-v2-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/canary-1b-v2-gguf/resolve/692af661b140183b60e44f55ad03c59e1e77d078/canary-1b-v2-Q8_0.gguf",
+        "bytes": 1144290016,
+        "sha256": "224f83d1bc487b3303b495a7d6874912fdece93de19d1a04b550829c30a5d289"
+      }
+    ]
+  },
+  {
+    "id": "whisper-large-v3",
+    "name": "Whisper Large v3",
+    "family": "Whisper",
+    "decoder": "gguf",
+    "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh"],
+    "badge": "С переводом",
+    "description": "Для редких языков и записей с разными акцентами. Переводит на английский. На CPU итоговый текст может появляться с задержкой.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "whisper-large-v3-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/whisper-large-v3-gguf/resolve/274ad1d1cf680b7ee53cc70f78461394cd3a344b/whisper-large-v3-Q8_0.gguf",
+        "bytes": 1668741440,
+        "sha256": "2fa1a5f179f8a511a53e2108db270aa4af3ce08cd976af4180e2854666bb4ba3"
+      }
+    ]
+  },
+  {
+    "id": "whisper-large-v3-turbo",
+    "name": "Whisper Large v3 Turbo",
+    "family": "Whisper",
+    "decoder": "gguf",
+    "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh"],
+    "badge": "Быстрее Large",
+    "description": "Для многоязычной расшифровки без перевода. Занимает примерно вдвое меньше места, чем Large v3.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "whisper-large-v3-turbo-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/18ada752005f5fddef499256f9a458d0b37a203a/whisper-large-v3-turbo-Q8_0.gguf",
+        "bytes": 886381728,
+        "sha256": "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220"
+      }
+    ]
+  },
+  {
+    "id": "qwen3-asr-0.6b",
+    "name": "Qwen3-ASR 0.6B",
+    "family": "Qwen",
+    "decoder": "gguf",
+    "languages": ["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk"],
+    "badge": "Компактная Qwen",
+    "description": "Поддерживает те же языки, что и 1.7B. Для коротких записей и компьютеров с меньшим объёмом памяти.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "Qwen3-ASR-0.6B-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/7e7c69a577fa2725dfedbe34b5e999336e30a19b/Qwen3-ASR-0.6B-Q8_0.gguf",
+        "bytes": 850423456,
+        "sha256": "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"
+      }
+    ]
+  },
+  {
+    "id": "whisper-small",
+    "name": "Whisper Small",
+    "family": "Whisper",
+    "decoder": "gguf",
+    "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "zh"],
+    "badge": "Для ноутбука",
+    "description": "Для многоязычных заметок и перевода на английский, когда Large работает медленно.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "whisper-small-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/whisper-small-gguf/resolve/4afdc7942ecf1997f359deae48a63506b062eac4/whisper-small-Q8_0.gguf",
+        "bytes": 269751136,
+        "sha256": "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860"
+      }
+    ]
+  },
+  {
+    "id": "whisper-tiny",
+    "name": "Whisper Tiny",
+    "family": "Whisper",
+    "decoder": "gguf",
+    "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "zh"],
+    "badge": "Быстрая проверка",
+    "description": "Для проверки микрофона и коротких фраз в тишине. На сложной речи чаще ошибается.",
+    "punctuation": true,
+    "files": [
+      {
+        "filename": "whisper-tiny-Q8_0.gguf",
+        "url": "https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/1bd61cda36bbd22c88fc5a33842498a6e1d30f45/whisper-tiny-Q8_0.gguf",
+        "bytes": 45981088,
+        "sha256": "325b9c7997cd1eff81ef709d55766565e71be696130cc3a3d444713798706834"
+      }
+    ]
+  },
+  {
+    "id": "silero-vad-v5",
+    "name": "Silero VAD v5.1",
+    "family": "VAD",
+    "decoder": "vad",
+    "languages": [],
+    "badge": "Детектор речи",
+    "description": "После загрузки автоматически отделяет речь от фонового шума в Live и диктовке. Без него приложение ориентируется на громкость.",
+    "punctuation": false,
+    "files": [
+      {
+        "filename": "silero_vad.onnx",
+        "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/src/silero_vad/data/silero_vad.onnx",
+        "bytes": 2327524,
+        "sha256": "2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f"
+      }
+    ]
+  }
+]

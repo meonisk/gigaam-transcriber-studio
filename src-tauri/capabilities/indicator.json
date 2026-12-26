@@ -1,0 +1,6 @@
+{
+  "identifier": "indicator",
+  "description": "Receive dictation status and send the cancel button event",
+  "windows": ["indicator"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit-to"]
+}

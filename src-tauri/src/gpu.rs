@@ -33,6 +33,9 @@ pub fn available_providers() -> Vec<String> {
     let mut providers = vec!["auto".to_string()];
     #[cfg(target_os = "windows")]
     providers.push("directml".to_string());
+    #[cfg(target_os = "linux")]
+    providers.push("vulkan".to_string());
+    #[cfg(any(target_os = "linux", windows))]
     providers.push("cuda".to_string());
     providers.push("cpu".to_string());
     providers

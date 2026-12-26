@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { useRecordingStore } from "../stores/recording";
 import {
   Search,
   Edit3,
@@ -16,7 +18,18 @@ import { api } from "../lib/tauri";
 import type { SavedTranscript } from "../types";
 
 const store = useAppStore();
+const rec = useRecordingStore();
 const query = ref("");
+
+async function removeItem(item: SavedTranscript) {
+  const audio = item.audioPath?.endsWith(item.id + ".wav");
+  if (!await ask(`Удалить «${item.title}» из библиотеки?${audio ? " Записанный звук тоже будет удалён." : ""} Экспортированные файлы сохранятся.`,
+    { title: "Удалить запись", kind: "warning", okLabel: "Удалить", cancelLabel: "Отмена" })) return;
+  try {
+    await store.deleteLibraryItem(item.id);
+    if (rec.last?.id === item.id) rec.clear();
+  } catch (e) { store.notify(String(e), "error"); }
+}
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
@@ -184,7 +197,7 @@ function wordCount(item: SavedTranscript) {
             <button
               class="btn btn-sm btn-danger"
               title="Удалить из библиотеки"
-              @click="store.deleteLibraryItem(item.id)"
+              @click="removeItem(item)"
             >
               <Trash2 :size="14" />
             </button>

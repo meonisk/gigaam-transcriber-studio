@@ -4,6 +4,7 @@ import {
   FileAudio,
   Library,
   Radio,
+  Keyboard,
   Edit3,
   Cpu,
   AudioWaveform,
@@ -18,16 +19,22 @@ import LiveView from "./views/LiveView.vue";
 import EditorView from "./views/EditorView.vue";
 import ModelsView from "./views/ModelsView.vue";
 
-const store = useAppStore();
+import { useRecordingStore } from "./stores/recording";
+import DictationView from "./views/DictationView.vue";
 
-onMounted(() => {
-  store.init();
+const store = useAppStore();
+const rec = useRecordingStore();
+
+onMounted(async () => {
+  await store.init();
+  await rec.init();
 });
 
 const navItems = [
   { id: "transcribe", label: "Транскрипция", icon: FileAudio },
   { id: "library", label: "Библиотека", icon: Library },
   { id: "live", label: "Live-запись", icon: Radio },
+  { id: "dictation", label: "Диктовка", icon: Keyboard },
   { id: "editor", label: "Редактор", icon: Edit3 },
   { id: "models", label: "Модели и GPU", icon: Cpu },
 ] as const;
@@ -43,7 +50,7 @@ const navItems = [
           </div>
           <div>
             <div class="brand-name">GigaAM</div>
-            <div class="brand-ver">Studio · Rust v2</div>
+            <div class="brand-ver">Transcriber Studio</div>
           </div>
         </div>
         <button
@@ -84,7 +91,7 @@ const navItems = [
             {{ store.library.length }}
           </span>
           <span
-            v-if="item.id === 'live' && store.liveActive"
+            v-if="item.id === 'live' && rec.active"
             class="rec-dot"
             title="Идёт Live-запись"
           />
@@ -97,7 +104,10 @@ const navItems = [
       </nav>
 
       <div class="sidebar-footer">
-        <div v-if="store.storage.loadedModelId" class="mem-pill">
+        <button v-if="rec.active" class="btn btn-danger" @click="store.activeTab = 'live'">
+          <Radio :size="15" /> {{ rec.phase === "finishing" ? "Обработка…" : rec.dictation ? "Идёт диктовка" : "К записи" }}
+        </button>
+        <div v-if="store.storage.loadedModelId && !rec.busy" class="mem-pill">
           <div class="mem-info">
             <div class="mem-title">{{ store.storage.loadedModelId }}</div>
             <div class="mem-sub">{{ store.storage.loadedProvider }}</div>
@@ -115,14 +125,14 @@ const navItems = [
           <span class="dot" :class="{ online: store.gpu.available }" />
           <div class="status-text">
             <div class="status-title">
-              {{ store.gpu.available ? store.gpu.name : "CPU режим" }}
+              {{ store.gpu.available ? store.gpu.name : "Система" }}
             </div>
             <div class="status-sub">
               <template v-if="store.gpu.available">
                 VRAM {{ store.gpu.vramUsedMb }}/{{ store.gpu.vramTotalMb }} МБ ·
                 {{ store.gpu.utilizationPct }}%
               </template>
-              <template v-else>ONNX Runtime</template>
+              <template v-else>ONNX Runtime · GGUF</template>
             </div>
           </div>
         </div>
@@ -133,11 +143,12 @@ const navItems = [
       <TranscribeView v-if="store.activeTab === 'transcribe'" />
       <LibraryView v-else-if="store.activeTab === 'library'" />
       <LiveView v-else-if="store.activeTab === 'live'" />
+      <DictationView v-else-if="store.activeTab === 'dictation'" />
       <EditorView v-else-if="store.activeTab === 'editor'" />
       <ModelsView v-else-if="store.activeTab === 'models'" />
     </main>
 
-    <div class="toast-stack">
+    <div class="toast-stack" aria-live="polite">
       <div
         v-for="t in store.toasts"
         :key="t.id"
@@ -157,7 +168,7 @@ const navItems = [
   overflow: hidden;
 }
 .sidebar {
-  width: 248px;
+  width: clamp(204px, 19vw, 248px);
   flex-shrink: 0;
   background: var(--bg-1);
   border-right: 1px solid var(--border);
@@ -181,7 +192,7 @@ const navItems = [
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), #38bdf8);
+  background: var(--accent);
   color: #fff;
   display: flex;
   align-items: center;
@@ -344,6 +355,7 @@ const navItems = [
 }
 .content {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
   padding: 22px 26px;
 }

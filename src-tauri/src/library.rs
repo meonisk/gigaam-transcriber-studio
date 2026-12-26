@@ -26,20 +26,8 @@ pub struct BatchExportResult {
     pub files: Vec<String>,
 }
 
-/// Default output directory: `<exe_dir>/transcripts` in portable mode, else `%LOCALAPPDATA%/GigaAM-Transcriber/transcripts`.
 pub fn default_output_dir() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            let portable = exe_dir.join("transcripts");
-            if std::fs::create_dir_all(&portable).is_ok() {
-                return portable;
-            }
-        }
-    }
-    let base = dirs::data_local_dir()
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let dir = base.join("GigaAM-Transcriber").join("transcripts");
+    let dir = crate::asr::catalog::data_root().join("transcripts");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -106,6 +94,14 @@ pub fn delete_library_item(id: &str) -> Result<()> {
     }
     let path = library_dir().join(format!("{}.json", id));
     if path.exists() {
+        // Only a UUID-named recording created in this library belongs to us.
+        let recording = library_dir().join(format!("{}.wav", id));
+        if uuid::Uuid::parse_str(id).is_ok() && recording.is_file() {
+            let item: SavedTranscript = serde_json::from_slice(&std::fs::read(&path)?)?;
+            if item.audio_path.as_deref().map(Path::new) == Some(recording.as_path()) {
+                std::fs::remove_file(recording)?;
+            }
+        }
         std::fs::remove_file(&path)?;
     }
     Ok(())

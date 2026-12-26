@@ -1,5 +1,6 @@
 :root,
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-0: #090b10;
   --bg-1: #10131c;
   --bg-2: #161b28;
@@ -30,6 +31,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg-0: #f5f7fb;
   --bg-1: #ffffff;
   --bg-2: #eef2f8;
@@ -59,6 +61,11 @@
 * {
   box-sizing: border-box;
 }
+
+html.indicator, html.indicator body, html.indicator #app { background: transparent; overflow: hidden; }
+
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+input { accent-color: var(--accent); }
 
 html,
 body,
@@ -189,6 +196,19 @@ textarea {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+
+select.select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 31px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-1) 50%),
+    linear-gradient(135deg, var(--text-1) 50%, transparent 50%);
+  background-position: right 15px center, right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.select option { background: var(--bg-1); color: var(--text-0); }
+.select:disabled { opacity: .7; }
 
 /* Badges & Status Pills */
 .badge {

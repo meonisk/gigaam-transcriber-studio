@@ -1,13 +1,16 @@
 {
   "name": "gigaam-transcriber-app",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "node --experimental-strip-types --test tests/dictation.test.mjs",
+    "build:linux": "bash scripts/build-linux.sh",
+    "build:windows": "powershell.exe -NoProfile -File scripts/build-windows.ps1"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",

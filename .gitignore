@@ -7,7 +7,7 @@ portable/
 src-tauri/target/
 src-tauri/gen/
 
-# Downloaded ONNX models & user transcripts
+# Downloaded models & user transcripts
 models/
 models_temp/
 transcripts/
@@ -17,6 +17,7 @@ output/
 Временные файлы/
 Результаты/
 *.onnx
+*.gguf
 *.ckpt
 *.pt
 *.bin
