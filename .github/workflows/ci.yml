@@ -72,6 +72,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends ./release/*.deb
           tar -xzf release/*-portable.tar.gz -C "$RUNNER_TEMP"
           root="$RUNNER_TEMP/GigaAM-Portable"
+          for lib in libonnxruntime_providers_{shared,cuda}.so; do
+            test "$root/runtime/usr/$lib" -ef "$root/runtime/usr/bin/$lib"
+          done
           "$root/gigaam-transcriber" --storage-info | jq -e --arg dir "$root" '.portable and .dataDir == $dir'
           /usr/bin/gigaam-transcriber --storage-info | jq -e '.portable == false'
       - uses: actions/upload-artifact@v4

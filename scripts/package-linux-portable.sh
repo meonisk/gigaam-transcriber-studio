@@ -16,7 +16,11 @@ test -x "$app/AppRun" && test -x "$bin/gigaam-transcriber" || exit 1
 install -m755 scripts/start-linux.sh "$base/gigaam-transcriber"
 install -m644 scripts/portable.flag README.md LICENSE "$base/"
 for provider in shared cuda; do
-  install -m644 "$release/libonnxruntime_providers_${provider}.so" "$bin/"
+  library="libonnxruntime_providers_${provider}.so"
+  install -m644 "$release/$library" "$bin/"
+  # AppRun launches by basename from usr/. ORT resolves its plugins against
+  # that directory, while a direct invocation looks next to the executable.
+  ln -s "bin/$library" "$app/usr/$library"
 done
 
 # These utilities are invoked on demand by the recording and paste commands.

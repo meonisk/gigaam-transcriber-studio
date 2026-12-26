@@ -1,6 +1,6 @@
 [package]
 name = "gigaam-transcriber"
-version = "2.1.1"
+version = "2.1.2"
 description = "GigaAM Transcriber — Native Rust + Tauri v2 ASR studio with GPU acceleration"
 authors = ["Meonisk"]
 edition = "2021"
