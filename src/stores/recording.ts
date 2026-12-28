@@ -36,7 +36,7 @@ export const useRecordingStore = defineStore("recording", () => {
   const autostart = ref(false);
   const microphones = computed(() => app.audioDevices.filter(d => d.kind === "input"));
   const busy = computed(() => active.value || app.jobs.some(j => j.status === "running"));
-  const silero = computed(() => app.models.some(m => m.decoder === "vad" && m.downloaded));
+  const silero = computed(() => app.activeModel?.decoder === "tinyasr" || app.models.some(m => m.decoder === "vad" && m.downloaded));
   let id = "";
   let modelId = "";
   let pressedAt: number | null = null;

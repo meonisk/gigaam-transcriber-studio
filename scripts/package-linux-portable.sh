@@ -15,6 +15,8 @@ cp -a "$release/bundle/appimage/GigaAM Transcriber.AppDir" "$app"
 test -x "$app/AppRun" && test -x "$bin/gigaam-transcriber" || exit 1
 install -m755 scripts/start-linux.sh "$base/gigaam-transcriber"
 install -m644 scripts/portable.flag README.md LICENSE "$base/"
+install -m755 build/tinyasr/release/tinyasr-cli "$bin/"
+install -m644 build/tinyasr/{TinyASR-LICENSE.txt,tinyasr-source.tar.gz} "$base/"
 for provider in shared cuda; do
   library="libonnxruntime_providers_${provider}.so"
   install -m644 "$release/$library" "$bin/"

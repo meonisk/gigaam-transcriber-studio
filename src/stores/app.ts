@@ -77,13 +77,15 @@ export const useAppStore = defineStore("app", () => {
   const asrModels = computed(() => models.value.filter((m) => m.decoder !== "vad"));
   const activeModel = computed(() => models.value.find((m) => m.id === selectedModelId.value));
   const canTranslate = computed(() => ["canary-1b-v2", "whisper-large-v3", "whisper-small", "whisper-tiny"].includes(selectedModelId.value));
-  const languageHint = computed(() => ["Whisper", "Canary", "Qwen"].includes(activeModel.value?.family || ""));
+  const languageHint = computed(() => activeModel.value?.decoder === "tinyasr"
+    ? activeModel.value.languages.length > 1
+    : ["Whisper", "Canary", "Qwen"].includes(activeModel.value?.family || ""));
   const recognition = computed(() => ({
     language: languageHint.value && activeModel.value?.languages.includes(language.value)
       ? language.value : activeModel.value?.family === "Canary" ? "ru" : "",
     translate: canTranslate.value && translate.value,
   }));
-  const devices = computed(() => gpu.value.providers.filter(d =>
+  const devices = computed(() => activeModel.value?.decoder === "tinyasr" ? ["auto", "cpu"] : gpu.value.providers.filter(d =>
     d === "auto" || d === "cpu" || (activeModel.value?.decoder === "gguf" ? d === "vulkan" : d !== "vulkan")
   ));
   watch(selectedModelId, id => {

@@ -7,6 +7,8 @@ if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
     $env:PATH = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;$env:PATH"
 }
 $env:TRANSCRIBE_CMAKE_ARGS = '-DGGML_NATIVE=OFF'
+node scripts/build-tinyasr.mjs
+if ($LASTEXITCODE) { throw 'TinyASR CLI build failed' }
 npm.cmd run tauri build -- --no-bundle -- --locked
 if ($LASTEXITCODE) { throw 'Tauri build failed' }
 $metadata = cargo metadata --format-version 1 --manifest-path src-tauri/Cargo.toml --no-deps | ConvertFrom-Json
@@ -17,6 +19,8 @@ foreach ($file in $files) {
     [System.IO.File]::Copy((Join-Path $target $file), (Join-Path $out $file), $true)
 }
 Copy-Item -LiteralPath 'LICENSE','README.md' -Destination $out -Force
+$tiny = @('tinyasr-cli.exe','TinyASR-LICENSE.txt','tinyasr-source.tar.gz')
+Copy-Item -LiteralPath 'build/tinyasr/release/tinyasr-cli.exe','build/tinyasr/TinyASR-LICENSE.txt','build/tinyasr/tinyasr-source.tar.gz' -Destination $out -Force
 $version = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
 Copy-Item -LiteralPath 'scripts/portable.flag' -Destination $out -Force
 
@@ -27,7 +31,7 @@ $archive = Join-Path $PWD "release/gigaam-transcriber_${version}_windows-x64-por
 $zipTemp = $archive + '.tmp-' + [Guid]::NewGuid().ToString('N')
 $zip = [IO.Compression.ZipFile]::Open($zipTemp, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    foreach ($file in $files + @('LICENSE','README.md','portable.flag')) {
+    foreach ($file in $files + $tiny + @('LICENSE','README.md','portable.flag')) {
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $out $file), "GigaAM-Portable/$file")
     }
     foreach ($dir in 'models','transcripts','profile') {
@@ -39,7 +43,7 @@ Move-Item -LiteralPath $zipTemp -Destination $archive -Force
 # Use Tauri's standard per-user installer with the same DLLs as the ZIP.
 # portable.flag is intentionally absent from installer resources.
 $resources = @{}
-foreach ($file in @('DirectML.dll','onnxruntime_providers_cuda.dll','onnxruntime_providers_shared.dll','LICENSE','README.md')) {
+foreach ($file in $tiny + @('DirectML.dll','onnxruntime_providers_cuda.dll','onnxruntime_providers_shared.dll','LICENSE','README.md')) {
     $resources[(Join-Path $out $file)] = $file
 }
 $bundle = @{

@@ -2,24 +2,27 @@
 import { computed } from "vue";
 import { useAppStore } from "./stores/app";
 import { useRecordingStore } from "./stores/recording";
+import { languageName } from "./lib/languages";
 
 const app = useAppStore();
 const recording = useRecordingStore();
 const labels: Record<string, string> = { auto: "Авто", cpu: "CPU", directml: "DirectML", cuda: "CUDA", vulkan: "Vulkan" };
-const names = new Intl.DisplayNames("ru", { type: "language" });
+const choices = computed(() => app.asrModels.filter(m =>
+  m.decoder !== "tinyasr" || m.downloaded || m.id === "tinyasr-en-ru-uk" || m.id === app.selectedModelId));
 const languages = computed(() => (app.activeModel?.languages || [])
-  .map(code => ({ code, name: names.of(code) || code }))
+  .map(code => ({ code, name: languageName(code) }))
   .sort((a, b) => a.name.localeCompare(b.name, "ru")));
 </script>
 
 <template>
   <div class="picker">
     <select class="select" aria-label="Модель распознавания" v-model="app.selectedModelId" :disabled="recording.busy">
-      <option v-for="m in app.asrModels" :key="m.id" :value="m.id">
+      <option v-for="m in choices" :key="m.id" :value="m.id">
         {{ m.name }} {{ m.downloaded ? "✓" : "(не скачана)" }}
       </option>
     </select>
-    <select class="select" aria-label="Ускорение" v-model="app.selectedDevice" :disabled="recording.busy">
+    <span v-if="app.activeModel?.decoder === 'tinyasr'" class="hint" title="TinyASR использует процессор">CPU · INT4</span>
+    <select v-else class="select" aria-label="Ускорение" v-model="app.selectedDevice" :disabled="recording.busy">
       <option v-for="d in app.devices" :key="d" :value="d">{{ labels[d] }}</option>
     </select>
     <select v-if="app.languageHint" class="select" aria-label="Язык записи"

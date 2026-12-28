@@ -58,9 +58,9 @@ watch(() => [rec.segments.length, rec.draft], async () => {
         </button>
       </div>
       <details>
-        <summary><SlidersHorizontal :size="15" /> {{ rec.silero ? "Silero VAD" : "По громкости" }} · пауза {{ prefs.silenceMs }} мс · {{ prefs.saveAudio ? "текст и WAV" : "только текст" }}</summary>
+        <summary><SlidersHorizontal :size="15" /> {{ app.activeModel?.decoder === "tinyasr" ? "TinyASR · паузы автоматически" : (rec.silero ? "Silero VAD" : "По громкости") + " · пауза " + prefs.silenceMs + " мс" }} · {{ prefs.saveAudio ? "текст и WAV" : "только текст" }}</summary>
         <fieldset :disabled="rec.active">
-          <label>Пауза <input type="range" min="200" max="1800" step="50" v-model.number="prefs.silenceMs"></label>
+          <label v-if="app.activeModel?.decoder !== 'tinyasr'">Пауза <input type="range" min="200" max="1800" step="50" v-model.number="prefs.silenceMs"></label>
           <label v-if="!rec.silero">Порог {{ prefs.threshold }} <input type="range" min="0.001" max="0.05" step="0.001" v-model.number="prefs.threshold"></label>
           <label><input type="checkbox" v-model="prefs.drafts"> Показывать черновики</label>
           <label><input type="checkbox" v-model="prefs.saveAudio"> Сохранять звук в библиотеке</label>

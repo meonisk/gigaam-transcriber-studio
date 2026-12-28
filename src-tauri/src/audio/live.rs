@@ -187,11 +187,12 @@ pub fn run(
     let emit = |event: Event| {
         let _ = app.emit("live-update", (id.to_string(), event));
     };
-    let mut vad = Silero::load()?;
+    let native = catalog::find_model(&req.model_id).is_some_and(|m| m.decoder == "tinyasr");
+    let mut vad = if native { None } else { Silero::load()? };
     let (source, rx) = capture::open(&req.device_id, control.clone())?;
     let mut source = Some(source);
     emit(Event::Ready {
-        silero: vad.is_some(),
+        silero: native || vad.is_some(),
     });
     // Start collecting audio before the cold model load, including short hotkey presses.
     let engine = CachedEngine::get(&mut cache, &req.model_id, &req.device)?;
@@ -216,17 +217,18 @@ pub fn run(
     let mut segments = Vec::new();
     let pause = req.silence_ms.clamp(200, 2000) * RATE / 1000;
     let mut pending = Vec::new();
-    let mut decode = |phrase: &mut Phrase, draft: bool| -> Result<()> {
-        if let Some(segment) = phrase.decode(draft, engine, &req.recognition)? {
-            emit(Event::Text {
-                segment: segment.clone(),
-                draft,
-            });
-            if !draft && !segment.text.is_empty() {
-                segments.push(segment);
-            }
+    let mut stream = crate::asr::tiny::Stream::default();
+    let mut publish = |segment: TranscriptSegment, draft: bool| {
+        if draft && !req.drafts {
+            return;
         }
-        Ok(())
+        emit(Event::Text {
+            segment: segment.clone(),
+            draft,
+        });
+        if !draft && !segment.text.is_empty() {
+            segments.push(segment);
+        }
     };
     let mut process = |phrase: &mut Phrase, frame: &[f32]| -> Result<bool> {
         let speaking = match &mut vad {
@@ -252,21 +254,55 @@ pub fn run(
                             wav.write_sample((s.clamp(-1., 1.) * 32767.) as i16)?;
                         }
                     }
+                    if let Some(cli) = engine.tiny() {
+                        // This flag drives the meter only. TinyASR runs its own
+                        // Silero and end-of-turn detection on the original PCM.
+                        control.speech.store(rms_level(&packet) >= 0.008, SeqCst);
+                        phrase.cursor += packet.len();
+                        pending.extend(packet);
+                        if pending.len() >= RATE / 10 {
+                            stream.feed(
+                                cli,
+                                &pending,
+                                &req.recognition,
+                                phrase.cursor,
+                                false,
+                                &mut publish,
+                            )?;
+                            pending.clear();
+                        }
+                        continue;
+                    }
                     pending.extend(packet);
                     let n = pending.len() / FRAME * FRAME;
                     for frame in pending[..n].chunks_exact(FRAME) {
                         if process(&mut phrase, frame)? {
-                            decode(&mut phrase, false)?;
+                            if let Some(segment) = phrase.decode(false, engine, &req.recognition)? {
+                                publish(segment, false);
+                            }
                         }
                     }
                     pending.drain(..n);
                 }
                 Ok(_) | Err(RecvTimeoutError::Disconnected) => {
-                    if !pending.is_empty() {
-                        process(&mut phrase, &pending)?;
-                        pending.clear();
+                    if let Some(cli) = engine.tiny() {
+                        stream.feed(
+                            cli,
+                            &pending,
+                            &req.recognition,
+                            phrase.cursor,
+                            true,
+                            &mut publish,
+                        )?;
+                    } else {
+                        if !pending.is_empty() {
+                            process(&mut phrase, &pending)?;
+                        }
+                        if let Some(segment) = phrase.decode(false, engine, &req.recognition)? {
+                            publish(segment, false);
+                        }
                     }
-                    decode(&mut phrase, false)?;
+                    pending.clear();
                     if disconnected {
                         break;
                     }
@@ -280,7 +316,9 @@ pub fn run(
                 && control.queued.load(SeqCst) < RATE / 5
                 && phrase.due()
             {
-                decode(&mut phrase, true)?;
+                if let Some(segment) = phrase.decode(true, engine, &req.recognition)? {
+                    publish(segment, true);
+                }
             }
         }
         if let Some(wav) = writer.take() {
@@ -288,6 +326,9 @@ pub fn run(
         }
         Ok(())
     })();
+    if let Some(cli) = engine.tiny() {
+        stream.cancel(cli);
+    }
     control.stop.store(true, SeqCst);
     drop(source);
     drop(writer);

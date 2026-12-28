@@ -259,7 +259,7 @@ fn run_transcribe(
             "transcribe-progress",
             TranscribeProgressEvent {
                 job_id: req.job_id.clone(),
-                stage: "Загрузка ONNX-модели в память...".into(),
+                stage: format!("Загрузка модели «{}»", spec.name),
                 percent: 4.0,
                 current_chunk: 0,
                 total_chunks: 0,
@@ -318,15 +318,18 @@ fn run_transcribe(
                 },
             );
 
-            let text = cached.transcribe(samples, &req.recognition)?;
-            if !text.trim().is_empty() {
-                let seg = TranscriptSegment {
+            let pieces = if let Some(cli) = cached.tiny() {
+                cli.file(samples, &req.recognition, start, end)?
+            } else {
+                vec![TranscriptSegment {
                     id: Uuid::new_v4().to_string(),
                     start,
                     end,
-                    text,
+                    text: cached.transcribe(samples, &req.recognition)?,
                     speaker: Some("Говорящий 1".to_string()),
-                };
+                }]
+            };
+            for seg in pieces.into_iter().filter(|s| !s.text.trim().is_empty()) {
                 let _ = app.emit(
                     "transcribe-segment",
                     TranscribeSegmentEvent {

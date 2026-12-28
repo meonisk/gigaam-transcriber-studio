@@ -1,6 +1,7 @@
 pub mod catalog;
 pub mod gigaam;
 pub mod mel;
+pub mod tiny;
 pub mod vad;
 
 use anyhow::{bail, Context, Result};
@@ -17,6 +18,7 @@ pub struct Recognition {
 enum Engine {
     Onnx(Box<gigaam::GigaAmEngine>),
     Gguf(transcribe_cpp::Session),
+    Tiny(tiny::Tiny),
 }
 
 pub struct CachedEngine {
@@ -28,16 +30,26 @@ pub struct CachedEngine {
 
 impl CachedEngine {
     pub fn get<'a>(cache: &'a mut Option<Self>, id: &str, device: &str) -> Result<&'a mut Self> {
-        if cache
-            .as_ref()
-            .is_none_or(|c| c.model_id != id || c.device_pref != device)
+        let restart = cache
+            .as_mut()
+            .and_then(Self::tiny)
+            .is_some_and(|cli| !cli.alive());
+        if restart
+            || cache
+                .as_ref()
+                .is_none_or(|c| c.model_id != id || c.device_pref != device)
         {
             let spec = catalog::find_model(id).context("Неизвестная модель")?;
             if !spec.downloaded || spec.decoder == "vad" {
                 bail!("Выберите скачанную модель распознавания в разделе «Модели и GPU»");
             }
             *cache = None;
-            let (engine, provider) = if spec.decoder == "gguf" {
+            let (engine, provider) = if spec.decoder == "tinyasr" {
+                (
+                    Engine::Tiny(tiny::Tiny::load(&spec)?),
+                    "TinyASR INT4 · CPU".to_string(),
+                )
+            } else if spec.decoder == "gguf" {
                 let path = catalog::model_dir(id).join(&spec.files[0].filename);
                 let backend = match device {
                     "cpu" => Backend::Cpu,
@@ -76,11 +88,24 @@ impl CachedEngine {
         Ok(cache.as_mut().unwrap())
     }
 
+    pub fn tiny(&mut self) -> Option<&mut tiny::Tiny> {
+        match &mut self.engine {
+            Engine::Tiny(cli) => Some(cli),
+            _ => None,
+        }
+    }
+
     pub fn transcribe(&mut self, pcm: &[f32], options: &Recognition) -> Result<String> {
         if pcm.len() < 320 {
             return Ok(String::new());
         }
         match &mut self.engine {
+            Engine::Tiny(cli) => Ok(cli
+                .file(pcm, options, 0.0, pcm.len() as f64 / 16000.0)?
+                .into_iter()
+                .map(|s| s.text)
+                .collect::<Vec<_>>()
+                .join(" ")),
             Engine::Onnx(model) => model.transcribe_chunk(pcm),
             Engine::Gguf(session) => {
                 let language = if self.model_id.starts_with("parakeet") {

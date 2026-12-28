@@ -1,7 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { languageName } from "../src/lib/languages.ts";
 import { correctTerms, stopOnRelease } from "../src/lib/dictation.ts";
 import { storeFolder, loadFolder } from "../src/lib/portable.ts";
+
+test("TinyASR uses searchable language names even for model-specific dialect and script codes", () => {
+  const { packs } = JSON.parse(readFileSync(new URL("../src-tauri/src/asr/tinyasr.json", import.meta.url), "utf8"));
+  assert.equal(packs.length, 38);
+  assert.deepEqual(packs[0].languages, ["en", "ru", "uk"]);
+  for (const pack of packs) {
+    const labels = pack.languages.map(languageName);
+    assert.equal(new Set(labels).size, pack.languages.length, pack.pack);
+    assert.ok(labels.every(name => name.length > 0));
+  }
+  assert.equal(languageName("ru"), "русский");
+  assert.equal(languageName("no-Bokmål"), "норвежский (букмол)");
+  assert.equal(languageName("sr_latn"), "сербский (латиница)");
+  assert.equal(languageName("uz-Latin-Russian"), "узбекский (латиница и русский)");
+});
 
 test("portable export folders follow the app while outside destinations stay fixed", () => {
   assert.equal(loadFolder(storeFolder("/usb/Studio/export", "/usb/Studio"), "/new/Studio"), "/new/Studio/export");

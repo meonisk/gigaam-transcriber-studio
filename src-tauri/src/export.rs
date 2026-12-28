@@ -146,7 +146,11 @@ fn write_docx(segments: &[TranscriptSegment], output_path: &Path) -> Result<()> 
     );
 
     for seg in segments {
-        let ts = format!("[{} - {}] ", format_ts_txt(seg.start), format_ts_txt(seg.end));
+        let ts = format!(
+            "[{} - {}] ",
+            format_ts_txt(seg.start),
+            format_ts_txt(seg.end)
+        );
         let spk = seg
             .speaker
             .as_deref()

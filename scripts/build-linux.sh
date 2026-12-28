@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "$(uname -s)-$(uname -m)" == Linux-x86_64 ]] || { echo "Use an x86_64 Linux host." >&2; exit 1; }
 export TRANSCRIBE_CMAKE_ARGS="${TRANSCRIBE_CMAKE_ARGS:--DGGML_NATIVE=OFF}"
+node scripts/build-tinyasr.mjs
 npm run tauri build -- --no-bundle -- --locked
 name=gigaam-transcriber
 version=$(node -p "require('./package.json').version")
@@ -14,6 +15,7 @@ pkg="$stage/pkg"
 lib="$pkg/usr/lib/$name"
 mkdir -p "$lib" "$pkg"/{DEBIAN,usr/bin,usr/share/{applications,icons/hicolor/32x32/apps,doc/"$name"}} release
 install -m755 "$target/release/$name" "$lib/"
+install -m755 build/tinyasr/release/tinyasr-cli "$lib/"
 strip --strip-unneeded "$lib/$name"
 # The statically linked ORT loader searches for both providers next to the executable.
 for provider in shared cuda; do
@@ -30,6 +32,7 @@ chmod 755 "$pkg/usr/bin/$name"
 install -m644 src-tauri/icons/icon.png "$pkg/usr/share/icons/hicolor/32x32/apps/$name.png"
 install -m644 LICENSE "$pkg/usr/share/doc/$name/copyright"
 install -m644 README.md "$pkg/usr/share/doc/$name/"
+install -m644 build/tinyasr/{TinyASR-LICENSE.txt,tinyasr-source.tar.gz} "$pkg/usr/share/doc/$name/"
 cat >"$pkg/usr/share/applications/$name.desktop" <<EOF
 [Desktop Entry]
 Type=Application

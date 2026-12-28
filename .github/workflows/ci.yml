@@ -39,7 +39,7 @@ jobs:
             build-essential file libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev patchelf libasound2-dev libxdo-dev libxtst-dev cmake ninja-build \
             pkg-config libvulkan-dev glslc spirv-headers dpkg-dev xdotool wtype pulseaudio-utils \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good espeak-ng
       - run: npm ci
       - run: npm test
       - run: npm run build:${{ matrix.platform }}
@@ -55,8 +55,11 @@ jobs:
           Expand-Archive -LiteralPath (Get-Item 'release/*-portable.zip').FullName -DestinationPath $env:RUNNER_TEMP
           $portable = Join-Path $env:RUNNER_TEMP 'GigaAM-Portable'
           foreach ($dir in $dest,$portable) {
-            foreach ($lib in 'DirectML.dll','onnxruntime_providers_cuda.dll','onnxruntime_providers_shared.dll') {
+            foreach ($lib in 'DirectML.dll','onnxruntime_providers_cuda.dll','onnxruntime_providers_shared.dll','TinyASR-LICENSE.txt','tinyasr-source.tar.gz') {
               Get-Item -LiteralPath (Join-Path $dir $lib) -ErrorAction Stop
+            }
+            if ((Get-FileHash (Join-Path $dir 'tinyasr-cli.exe')).Hash -ne (Get-FileHash 'build/tinyasr/release/tinyasr-cli.exe').Hash) {
+              throw "Unexpected TinyASR executable in $dir"
             }
             $out = Join-Path $env:RUNNER_TEMP 'storage.json'
             $exe = Join-Path $dir 'gigaam-transcriber.exe'
@@ -77,6 +80,14 @@ jobs:
           done
           "$root/gigaam-transcriber" --storage-info | jq -e --arg dir "$root" '.portable and .dataDir == $dir'
           /usr/bin/gigaam-transcriber --storage-info | jq -e '.portable == false'
+          test -x /usr/lib/gigaam-transcriber/tinyasr-cli
+          cmp "$root/runtime/usr/bin/tinyasr-cli" /usr/lib/gigaam-transcriber/tinyasr-cli
+          for file in TinyASR-LICENSE.txt tinyasr-source.tar.gz; do
+            cmp "$root/$file" "/usr/share/doc/gigaam-transcriber/$file"
+          done
+      - name: Test TinyASR on speech in the extracted portable runtime
+        if: runner.os == 'Linux'
+        run: bash scripts/check-tinyasr.sh "$RUNNER_TEMP/GigaAM-Portable"
       - uses: actions/upload-artifact@v4
         with:
           name: gigaam-transcriber-${{ matrix.platform }}-x64

@@ -1,9 +1,10 @@
 {
   "name": "gigaam-transcriber-app",
   "private": true,
-  "version": "2.1.2",
+  "version": "2.2.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/build-tinyasr.mjs --dev",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
